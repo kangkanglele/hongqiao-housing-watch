@@ -17,7 +17,7 @@ with sync_playwright() as pw:
   print('PASS extract:',o['platform'],o['platformId'],'area',o['area'],'price',o['price'])
   page.close()
  # Community may be listed in a labelled fact row rather than the title.
- label_html='''<!doctype html><html><head><title>南向一室</title></head><body><h1>南向一室</h1><p>小区：</p><p>水木天成碧杉园</p><p>建筑面积：71.31㎡</p><p>56万</p></body></html>'''
+ label_html='''<!doctype html><html><head><title>南向一室</title></head><body><h1>南向一室</h1><p>'''+('普通说明文字'*100)+'''</p><p>小区：</p><p>水木天成碧杉园</p><p>建筑面积：71.31㎡</p><p>56万</p></body></html>'''
  page=b.new_page();page.set_content(label_html)
  o=page.evaluate(src.replace('const loc=location.href;', 'const loc='+json.dumps('https://m.ke.com/tj/ershoufang/101126703003.html')+';'))
  assert o['community']=='水木天成碧杉园',o
