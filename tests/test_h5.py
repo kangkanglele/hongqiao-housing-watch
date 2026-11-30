@@ -156,8 +156,7 @@ with sync_playwright() as pw:
     assert '照片可选' not in page.locator('.bh-listing').first.inner_text()
     assert '水木天成翠杨园' in page.locator('.bh-listing-name').inner_text()
     # Market opens on the macro dashboard; the original individual listing log remains a subview.
-    page.locator('#navToggle').click()
-    page.locator('#nav [data-tab="changes"]').click()
+    page.locator('#bottomNav [data-tab="changes"]').click()
     assert page.locator('.market-status-card').is_visible(), f'macro market dashboard missing; errors={errors}'
     assert '天津二手房仍处于调整期' in page.locator('.market-status-card').inner_text()
     assert page.locator('.market-metric').count() >= 10, 'official and third-party market indicators should render'
@@ -165,8 +164,7 @@ with sync_playwright() as pw:
     page.locator('[data-market-view="records"]').click()
     assert '单套房源变动流水' in page.locator('#root').inner_text(), 'original listing event log must remain available'
     page.locator('[data-market-view="macro"]').click()
-    page.locator('#navToggle').click()
-    page.locator('#nav [data-tab="houses"]').click()
+    page.locator('#bottomNav [data-tab="houses"]').click()
     # Header: no white slab or redundant cloud/help block; upload slot is reserved at the right.
     header_style = page.locator('.topbar-shell').evaluate("""el => ({background:getComputedStyle(el).backgroundColor,border:getComputedStyle(el).borderBottomWidth})""")
     assert header_style['background'] == 'rgb(255, 255, 255)' and header_style['border'] == '0px', f'header should blend into page background: {header_style}'
