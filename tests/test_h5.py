@@ -247,16 +247,14 @@ with sync_playwright() as pw:
     page.keyboard.press('Escape')
 
     assert page.locator('#adminPin').count() == 0
-    page.locator('#navToggle').click()
-    page.locator('#nav [data-tab="settings"]').click()
+    page.locator('#bottomNav [data-tab="settings"]').click()
     assert page.locator('#adminPin').count() == 1
     assert page.locator('#cloudToken').count() == 0
     page.locator('#adminPin').fill(test_pin)
     page.locator('[data-action="saveCloudConfig"]').click()
     page.wait_for_timeout(500)
     assert page.locator('#adminPin').count() == 0
-    page.locator('#navToggle').click()
-    page.locator('#nav [data-tab="settings"]').click()
+    page.locator('#bottomNav [data-tab="settings"]').click()
     assert '已解锁' in page.locator('#root').inner_text()
     page.locator('[data-action="lockCloud"]').click()
     assert page.locator('#adminPin').count() == 1
@@ -309,8 +307,7 @@ with sync_playwright() as pw:
     conflict_page.wait_for_timeout(2000)
     assert actions == finished_actions, f'background request detected without user activity: {actions[len(finished_actions):]}'
     # Switching a H5 view is an explicit event; it may check the version once.
-    conflict_page.locator('#navToggle').click()
-    conflict_page.locator('#nav [data-tab="scopes"]').click()
+    conflict_page.locator('#bottomNav [data-tab="scopes"]').click()
     conflict_page.wait_for_function("document.getElementById('cloudSidebarStatus')?.textContent.includes('已同步')", timeout=6000)
     conflict_page.wait_for_timeout(400)
     assert actions.count('ping') >= 1, f'expected on-navigation version check, got {actions}'
