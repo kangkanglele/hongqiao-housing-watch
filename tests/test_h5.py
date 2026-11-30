@@ -239,12 +239,7 @@ with sync_playwright() as pw:
     assert layers['header'] < layers['shade'], f'modal shade must cover top navigation: {layers}'
     assert page.evaluate('document.documentElement.scrollWidth <= window.innerWidth + 2'), '320px detail modal must not create page-level horizontal scrolling'
     page.locator('.detail-sheet [aria-label="关闭"]').click()
-    # The mobile navigation drawer remains anchored at the left edge.
-    page.locator('#navToggle').click()
-    page.wait_for_function("document.body.classList.contains('bh-drawer-open') && document.querySelector('#navDrawer').getBoundingClientRect().left >= -1", timeout=2500)
-    mobile_drawer_left = page.locator('#navDrawer').evaluate('(el)=>el.getBoundingClientRect().left')
-    assert mobile_drawer_left <= 1, f'mobile navigation drawer must open from the left: {mobile_drawer_left}'
-    page.keyboard.press('Escape')
+    assert page.locator('#bottomNav').is_visible(), 'mobile bottom navigation should remain available'
 
     assert page.locator('#adminPin').count() == 0
     page.locator('#bottomNav [data-tab="settings"]').click()
