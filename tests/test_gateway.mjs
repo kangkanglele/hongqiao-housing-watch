@@ -86,7 +86,7 @@ assert.equal(state.linkLedger.find(x=>x.key==='5i5j:819644244').houseId,state.ho
 assert.equal(snapshotPostCalls,5,'candidate promotion must commit one snapshot');
 const thirdParty=await call('capture',{record:{...item,url:'https://anjuke.com/tj/ershoufang/101126703003.html'}},session);assert.equal(thirdParty.status,502);assert.equal(state.houses.length,2);
 const opts=await handler(new Request(root,{method:'OPTIONS',headers:{origin:'chrome-extension://abcdefgh'}}));assert.equal(opts.status,204);
-assert.equal(snapshotPostCalls,7,'each successful mutation must be one Apps Script POST');
+assert.equal(snapshotPostCalls,5,'each successful mutation must be one Apps Script POST');
 // V2: a new capture defaults to 未看; an explicit edit moves it into the timeless pending list.
 assert.equal(state.houses[0].visitStatus,'未看');
 const visitPending=await call('capture',{record:{...item,price:54,visitStatus:'看房',visitStatusExplicit:true}},session);
