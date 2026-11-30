@@ -181,14 +181,11 @@ with sync_playwright() as pw:
     assert page.locator('.hq-media-locked').is_visible(), 'locked preview must explain upload is disabled until PIN unlock'
     page.locator('[data-ui="goSettings"]').click()
     assert page.locator('#adminPin').count() == 1, 'locked media prompt must navigate to PIN unlock'
-    page.locator('#navToggle').click()
-    page.locator('#nav [data-tab="houses"]').click()
-    # Desktop navigation drawer must open from the physical left edge.
-    page.locator('#navToggle').click()
-    page.wait_for_function("document.body.classList.contains('bh-drawer-open') && document.querySelector('#navDrawer').dataset.open === 'true' && Math.abs(new DOMMatrix(getComputedStyle(document.querySelector('#navDrawer')).transform).m41) < 1", timeout=2500)
-    drawer = page.locator('#navDrawer').evaluate("""el => ({left:el.getBoundingClientRect().left,position:getComputedStyle(el).position,transform:getComputedStyle(el).transform,translateX:new DOMMatrix(getComputedStyle(el).transform).m41})""")
-    assert drawer['left'] <= 1 and drawer['position'] == 'fixed' and abs(drawer['translateX']) < 1, f'desktop drawer must be fixed to the left edge and fully open: {drawer}'
-    page.locator('#navBackdrop').click()
+    page.locator('#bottomNav [data-tab="houses"]').click()
+    # The current published UI uses the fixed bottom navigation; the old
+    # navToggle drawer trigger is no longer part of the page.
+    assert page.locator('#bottomNav').is_visible()
+    assert page.locator('#bottomNav [data-tab="houses"]').count() == 1
     page.locator('[data-view="table"]').click()
     assert page.locator('.bh-listings.compact').count() == 1
     page.locator('[data-view="cards"]').click()
