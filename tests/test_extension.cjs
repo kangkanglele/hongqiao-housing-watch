@@ -2,7 +2,7 @@ const fs=require('node:fs');
 const vm=require('node:vm');
 const path=require('node:path');
 const assert=require('node:assert/strict');
-let data={},listeners={},alarms=new Map(),apiCalls=[],overlayMessages=[],remoteOnline=true,badge='';
+let data={},listeners={},alarms=new Map(),apiCalls=[],overlayMessages=[],remoteOnline=true,badge='',nextCaptureStatus='created';
 const event=()=>({addListener(fn){this.fn=fn}});
 const chrome={
  storage:{
@@ -38,7 +38,7 @@ const fetch=async(url,options)=>{
  const body=JSON.parse(options.body);apiCalls.push(body);
  if(!remoteOnline)throw Error('离线');
  if(body.action==='login')return {ok:true,status:200,json:async()=>({ok:true,session:'testsession'})};
- if(body.action==='capture')return {ok:true,status:200,json:async()=>({ok:true,platformKey:'ke:101126703003',status:'created',houseId:'TJ-HQ-0001'})};
+ if(body.action==='capture'){const status=nextCaptureStatus;nextCaptureStatus='created';return {ok:true,status:200,json:async()=>({ok:true,platformKey:'ke:101126703003',status,houseId:'TJ-HQ-0001',candidateId:status.startsWith('pending_')?'PENDING-KE-101126703003':undefined})};}
  throw Error('unexpected action '+body.action);
 };
 const context={chrome,fetch,Date,Set,Array,Promise,console,Error,JSON,Math,String,Number};
@@ -76,10 +76,12 @@ async function send(type,rest={}){return new Promise(resolve=>chrome.runtime.onM
  assert.ok(alarms.has('hq_failed_sync_retry'));
 
  remoteOnline=true;
+ nextCaptureStatus='pending_updated';
  await send('WAKE_SYNC');
  await sleep(20);
  assert.equal((data.queue||[]).length,0);
  assert.equal(data.syncPhase,'synced');
+ assert.equal(data.lastResult.status,'pending_updated','a persisted pending-candidate update should still clear the local upload queue');
  assert.equal(alarms.size,0);
  assert.ok(apiCalls.some(x=>x.action==='capture'&&x.record.visitStatus==='看房'&&x.record.visitStatusExplicit));
  

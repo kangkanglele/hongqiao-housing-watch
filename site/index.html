@@ -277,7 +277,7 @@ body{font-size:calc(14px * var(--hq-text-scale))}
 #newPhotoFile:focus-visible+.photo-file-picker{outline:2px solid var(--active);outline-offset:3px}
 @media(max-width:730px){.photo-file-picker{min-height:68px;border-radius:16px;font-size:15px;gap:10px;padding:14px}.photo-file-picker .photo-file-icon{width:26px;height:26px}}
 
-</style><link rel="stylesheet" href="/buyhouse-v08.css?v=20261120-header-upload-fab-v2&theme=marvis-v2&mobile=20261120-v3&brand=snail-v2-right-drawer&market=20261130-rent-v2&preview=figma-10714-3"></head><body>
+</style><link rel="stylesheet" href="/buyhouse-v08.css?v=20261120-header-upload-fab-v2&theme=marvis-v2&mobile=20261120-v3&brand=snail-v2-right-drawer&market=20261130-rent-v2&preview=figma-10714-3&sync=20261130-right-align-v1"></head><body>
 
 <div class="topbar-shell"><header class="bh-topbar">
  <div class="bh-topbar-left"><span class="bh-brand-lockup"><img class="bh-full-logo" src="/brand-logo-green.svg?v=figma-10714-3" alt="买房助手" width="135" height="38"></span></div>
@@ -956,8 +956,8 @@ function pendingCandidatesForOverview(){
 function showPendingCandidates(){
  const pending=pendingCandidatesForOverview();
  const rows=pending.map(x=>`<div class="quarantine-item"><div><strong>${esc(x.community&&x.community!=='待核实'?x.community:x.platform+'房源 '+x.platformListingId)}</strong><div class="muted">${esc(x.platform)} · ${x.price?esc(x.price)+'万 · ':''}${x.area?esc(x.area)+'㎡':''}</div><a href="${esc(urlSafe(x.originalUrl||x.url))}" target="_blank" rel="noopener noreferrer">官方原始链接 ${bhIcon('external',12)}</a></div>${cloudConfig.token?`<button class="btn sm" data-action="promoteCandidate" data-id="${esc(x.candidateId)}">补全建档</button>`:`<button class="btn sm" data-ui="goSettings">解锁后建档</button>`}</div>`).join('');
- modal('待补全官方链接 · '+pending.length+' 条',
- `<p class="muted">这些是待核验的独立房源链接，不计入总房源数量；确认小区与房屋信息后再补全建档。</p><div class="hq-pending-modal-list">${rows||'<div class="empty">暂无待补全的官方房源链接</div>'}</div>`);
+ modal('待补全房源 · '+pending.length+' 条',
+ `<p class="muted">这些房源已有有效的单套详情链接，但小区或核心资料尚未补齐。Chrome 插件采集后会自动补全并建档；若仍无法确认所属小区，会继续保留在这里，避免错误归类。</p><div class="hq-pending-modal-list">${rows||'<div class="empty">暂无待补全的官方房源链接</div>'}</div>`);
 }
 function renderHouses(){
  const houses=state.houses.filter(h=>!h.deletedAt);
@@ -974,7 +974,7 @@ function renderHouses(){
   <div class="bh-metric"><div class="bh-metric-top"><span class="bh-metric-label">总房源</span>${metricIcon('house')}</div><div class="bh-metric-value">${houses.length}<small>套</small></div></div>
   <div class="bh-metric"><div class="bh-metric-top"><span class="bh-metric-label">待看房源</span>${metricIcon('calendar')}</div><div class="bh-metric-value">${toVisit.length}<small>套</small></div></div>
   <div class="bh-metric"><div class="bh-metric-top"><span class="bh-metric-label">重点关注</span>${metricIcon('bookmark')}</div><div class="bh-metric-value">${focus.length}<small>套</small></div></div>
-  <button type="button" class="bh-metric bh-metric-action" data-ui="pendingLinks" aria-label="待补全官方链接 ${pending.length} 条，查看详情"><div class="bh-metric-top"><span class="bh-metric-label">待补全链接</span>${metricIcon('filePlus')}</div><div class="bh-metric-value">${pending.length}<small>条</small></div></button>
+  <button type="button" class="bh-metric bh-metric-action" data-ui="pendingLinks" aria-label="待补全房源 ${pending.length} 条，查看详情"><div class="bh-metric-top"><span class="bh-metric-label">待补全房源</span>${metricIcon('filePlus')}</div><div class="bh-metric-value">${pending.length}<small>条</small></div></button>
  </section>
  <section class="bh-list-head"><div class="bh-list-title"><h2>房源列表</h2></div>
   <div class="bh-browse-toolbar">

@@ -54,13 +54,39 @@ const old=await call('load',{},session);assert.equal(old.body.version,8);
 const item={platform:'贝壳',platformId:'101126703003',url:'https://m.ke.com/tj/ershoufang/101126703003.html?shareSource=beike_app',community:'水木天成碧杉园',title:'碧杉园南向一居',area:71.31,price:56,rooms:'1居',floorBand:'高楼层/7层',totalFloors:7,orientation:'南'};
 const first=await call('capture',{record:item},session);assert.equal(first.body.status,'created');assert.equal(state.houses.length,1);assert.equal(state.houses[0].price,56);assert.equal(state.marketScans.length,1);assert.equal(state.saleLeads.length,1);assert.equal(state.visitSessions.length,1);assert.equal(snapshotPostCalls,1,'one capture must use one Apps Script POST');
 const repeat=await call('capture',{record:item},session);assert.equal(repeat.body.status,'unchanged');assert.equal(state.houses.length,1);assert.equal(snapshotPostCalls,1,'unchanged capture must not write a snapshot');
+
+// Metadata-only capture changes must be committed, not misclassified as unchanged.
+state.listingCandidates.push({candidateId:'PENDING-DUP-KE-101126703003',platform:'贝壳',platformListingId:'101126703003',listingKey:'ke:101126703003',community:'水木天成碧杉园',originalUrl:item.url});
+state.houses[0].area=null;state.houses[0].floor=null;state.houses[0].total=null;
+state.houses[0].floorBand='';state.houses[0].rooms='待核实';state.houses[0].orient='待核实';
+const metadataOnly=await call('capture',{record:{...item,price:56,area:71.31,rooms:'1室1厅',floor:2,totalFloors:7,floorBand:'中楼层/7层',orientation:'南'}},session);
+assert.equal(metadataOnly.body.status,'updated','newly extracted property fields must trigger a cloud snapshot');
+assert.equal(state.houses[0].area,71.31);
+assert.equal(state.houses[0].floor,2);
+assert.equal(state.houses[0].floorBand,'中楼层/7层');
+assert.equal(state.houses[0].rooms,'1室1厅');
+assert.equal(state.listingCandidates.length,0,'a candidate duplicated by an existing house must be removed');
+assert.equal(state.linkLedger.find(x=>x.key==='ke:101126703003').houseId,state.houses[0].id);
+assert.equal(snapshotPostCalls,2,'metadata-only update and candidate cleanup must commit once');
 state.houses[0].defects=['duplex'];state.houses[0].note='现场测试重要备注';
-const changed=await call('capture',{record:{...item,price:54}},session);assert.equal(changed.body.status,'updated');assert.equal(state.houses.length,1);assert.equal(state.houses[0].price,54);assert.ok(state.houses[0].defects.includes('duplex'));assert.equal(state.houses[0].note,'现场测试重要备注');assert.equal(state.houses[0].events.filter(x=>x.kind==='price').length,1);assert.equal(snapshotPostCalls,2,'price update must use one snapshot POST');
+const changed=await call('capture',{record:{...item,price:54}},session);assert.equal(changed.body.status,'updated');assert.equal(state.houses.length,1);assert.equal(state.houses[0].price,54);assert.ok(state.houses[0].defects.includes('duplex'));assert.equal(state.houses[0].note,'现场测试重要备注');assert.equal(state.houses[0].events.filter(x=>x.kind==='price').length,1);assert.equal(snapshotPostCalls,3,'price update must use one snapshot POST');
 const unknown=await call('capture',{record:{...item,platform:'我爱我家',url:'https://m.5i5j.com/tj/ershoufang/819644244.html',platformId:'819644244',community:''}},session);
-assert.equal(unknown.body.status,'pending_community');assert.equal(state.houses.length,1);assert.equal(state.listingCandidates.length,1);assert.equal(snapshotPostCalls,3,'pending candidate must use one snapshot POST');
-const thirdParty=await call('capture',{record:{...item,url:'https://anjuke.com/tj/ershoufang/101126703003.html'}},session);assert.equal(thirdParty.status,502);assert.equal(state.houses.length,1);
+assert.equal(unknown.body.status,'pending_community');assert.equal(state.houses.length,1);assert.equal(state.listingCandidates.length,1);assert.equal(snapshotPostCalls,4,'pending candidate must use one snapshot POST');
+// If the candidate already has a confirmed monitored community, use it when
+// the current page DOM does not expose the community name and promote it to a house.
+state.listingCandidates[0].community='水木天成碧杉园';
+const promoted=await call('capture',{record:{...item,platform:'我爱我家',url:'https://m.5i5j.com/tj/ershoufang/819644244.html',platformId:'819644244',community:'',price:55,area:70.2}},session);
+assert.equal(promoted.body.status,'created','a known candidate community should allow automatic promotion');
+assert.equal(state.houses.length,2);
+assert.equal(state.houses[1].community,'水木天成碧杉园');
+assert.equal(state.houses[1].price,55);
+assert.equal(state.houses[1].area,70.2);
+assert.equal(state.listingCandidates.length,0,'promoted candidate must leave the pending list');
+assert.equal(state.linkLedger.find(x=>x.key==='5i5j:819644244').houseId,state.houses[1].id);
+assert.equal(snapshotPostCalls,5,'candidate promotion must commit one snapshot');
+const thirdParty=await call('capture',{record:{...item,url:'https://anjuke.com/tj/ershoufang/101126703003.html'}},session);assert.equal(thirdParty.status,502);assert.equal(state.houses.length,2);
 const opts=await handler(new Request(root,{method:'OPTIONS',headers:{origin:'chrome-extension://abcdefgh'}}));assert.equal(opts.status,204);
-assert.equal(snapshotPostCalls,3,'each successful mutation must be one Apps Script POST');
+assert.equal(snapshotPostCalls,5,'each successful mutation must be one Apps Script POST');
 // V2: a new capture defaults to 未看; an explicit edit moves it into the timeless pending list.
 assert.equal(state.houses[0].visitStatus,'未看');
 const visitPending=await call('capture',{record:{...item,price:54,visitStatus:'看房',visitStatusExplicit:true}},session);

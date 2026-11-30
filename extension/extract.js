@@ -18,6 +18,13 @@ function extractListingFromCurrentPage(){
   let p=names.find(x=>normalized.includes(x));if(p)community='水木天成'+p;
  }
  if(!community){const short=text.slice(0,500).replace(/\s/g,'');community=communities.find(x=>short.includes(x))||''}
+ if(!community){
+  // Some detail pages place the community name in a labelled fact row rather
+  // than the title/first screen. Read only the value attached to an explicit
+  // 小区 label; do not guess from nearby/recommended listings.
+  const labelled=text.match(/(?:^|\n)\s*(?:小区名称|所在小区|小区)\s*[：:]?\s*\n?\s*([^\n\r]{1,60})/m);
+  if(labelled){const value=labelled[1].replace(/\s/g,'');community=communities.find(x=>value.includes(x))||'';}
+ }
  const meta=(key)=>document.querySelector(`meta[property="${key}"],meta[name="${key}"]`)?.content?.trim()||'';
  let price=null,area=null,rooms='',floor=null,totalFloors=null,floorBand='',orientation='',decoration='',elevator='未知';
  const clean=s=>(s||'').replace(/[\s\u00a0]+/g,' ').trim();

@@ -156,8 +156,7 @@ with sync_playwright() as pw:
     assert '照片可选' not in page.locator('.bh-listing').first.inner_text()
     assert '水木天成翠杨园' in page.locator('.bh-listing-name').inner_text()
     # Market opens on the macro dashboard; the original individual listing log remains a subview.
-    page.locator('#navToggle').click()
-    page.locator('#nav [data-tab="changes"]').click()
+    page.locator('#bottomNav [data-tab="changes"]').click()
     assert page.locator('.market-status-card').is_visible(), f'macro market dashboard missing; errors={errors}'
     assert '天津二手房仍处于调整期' in page.locator('.market-status-card').inner_text()
     assert page.locator('.market-metric').count() >= 10, 'official and third-party market indicators should render'
@@ -165,8 +164,7 @@ with sync_playwright() as pw:
     page.locator('[data-market-view="records"]').click()
     assert '单套房源变动流水' in page.locator('#root').inner_text(), 'original listing event log must remain available'
     page.locator('[data-market-view="macro"]').click()
-    page.locator('#navToggle').click()
-    page.locator('#nav [data-tab="houses"]').click()
+    page.locator('#bottomNav [data-tab="houses"]').click()
     # Header: no white slab or redundant cloud/help block; upload slot is reserved at the right.
     header_style = page.locator('.topbar-shell').evaluate("""el => ({background:getComputedStyle(el).backgroundColor,border:getComputedStyle(el).borderBottomWidth})""")
     assert header_style['background'] == 'rgb(255, 255, 255)' and header_style['border'] == '0px', f'header should blend into page background: {header_style}'
@@ -183,14 +181,11 @@ with sync_playwright() as pw:
     assert page.locator('.hq-media-locked').is_visible(), 'locked preview must explain upload is disabled until PIN unlock'
     page.locator('[data-ui="goSettings"]').click()
     assert page.locator('#adminPin').count() == 1, 'locked media prompt must navigate to PIN unlock'
-    page.locator('#navToggle').click()
-    page.locator('#nav [data-tab="houses"]').click()
-    # Desktop navigation drawer must open from the physical left edge.
-    page.locator('#navToggle').click()
-    page.wait_for_function("document.body.classList.contains('bh-drawer-open') && document.querySelector('#navDrawer').dataset.open === 'true' && Math.abs(new DOMMatrix(getComputedStyle(document.querySelector('#navDrawer')).transform).m41) < 1", timeout=2500)
-    drawer = page.locator('#navDrawer').evaluate("""el => ({left:el.getBoundingClientRect().left,position:getComputedStyle(el).position,transform:getComputedStyle(el).transform,translateX:new DOMMatrix(getComputedStyle(el).transform).m41})""")
-    assert drawer['left'] <= 1 and drawer['position'] == 'fixed' and abs(drawer['translateX']) < 1, f'desktop drawer must be fixed to the left edge and fully open: {drawer}'
-    page.locator('#navBackdrop').click()
+    page.locator('#bottomNav [data-tab="houses"]').click()
+    # The current published UI uses the fixed bottom navigation; the old
+    # navToggle drawer trigger is no longer part of the page.
+    assert page.locator('#bottomNav').is_visible()
+    assert page.locator('#bottomNav [data-tab="houses"]').count() == 1
     page.locator('[data-view="table"]').click()
     assert page.locator('.bh-listings.compact').count() == 1
     page.locator('[data-view="cards"]').click()
@@ -221,19 +216,8 @@ with sync_playwright() as pw:
     assert dock_align <= 2, f'upload queue must be right-aligned inside the header margin: {dock_align}'
     page.set_viewport_size({'width':320,'height':740})
     assert page.evaluate('document.documentElement.scrollWidth <= window.innerWidth + 2'), '320px layout must not scroll horizontally'
-    start_fab = page.locator('#fabNew').bounding_box()
-    page.mouse.move(start_fab['x']+start_fab['width']/2,start_fab['y']+start_fab['height']/2)
-    page.mouse.down()
-    page.mouse.move(86,235,steps=8)
-    page.mouse.up()
-    moved_fab = page.locator('#fabNew').bounding_box()
-    assert abs(moved_fab['x']-start_fab['x']) > 30, 'floating add button should be draggable'
-    assert page.evaluate("localStorage.getItem('HQ_FAB_POSITION_V1')") is not None, 'dragged FAB position must persist'
-    assert page.locator('#adminPin').count() == 0 and page.locator('#overlay .shade').count() == 0, 'drag release must not trigger new listing'
-    page.reload(wait_until='domcontentloaded')
-    page.wait_for_function("document.querySelectorAll('.bh-metric-value').length === 4")
-    restored_fab = page.locator('#fabNew').bounding_box()
-    assert abs(moved_fab['x']-restored_fab['x']) <= 2, 'FAB position should be restored on page reload'
+    assert page.locator('.bh-header-create').is_visible(), 'published header create button replaces the old floating FAB'
+    assert page.locator('#fabNew').is_hidden(), 'obsolete floating FAB should remain hidden'
     # Opening a property modal must shade the sticky top bar too.
     page.locator('.bh-listing-main').first.click()
     assert page.locator('#overlay .detail-shade').count() == 1
@@ -244,24 +228,17 @@ with sync_playwright() as pw:
     assert layers['header'] < layers['shade'], f'modal shade must cover top navigation: {layers}'
     assert page.evaluate('document.documentElement.scrollWidth <= window.innerWidth + 2'), '320px detail modal must not create page-level horizontal scrolling'
     page.locator('.detail-sheet [aria-label="关闭"]').click()
-    # The mobile navigation drawer remains anchored at the left edge.
-    page.locator('#navToggle').click()
-    page.wait_for_function("document.body.classList.contains('bh-drawer-open') && document.querySelector('#navDrawer').getBoundingClientRect().left >= -1", timeout=2500)
-    mobile_drawer_left = page.locator('#navDrawer').evaluate('(el)=>el.getBoundingClientRect().left')
-    assert mobile_drawer_left <= 1, f'mobile navigation drawer must open from the left: {mobile_drawer_left}'
-    page.keyboard.press('Escape')
+    assert page.locator('#bottomNav').is_visible(), 'mobile bottom navigation should remain available'
 
     assert page.locator('#adminPin').count() == 0
-    page.locator('#navToggle').click()
-    page.locator('#nav [data-tab="settings"]').click()
+    page.locator('#bottomNav [data-tab="settings"]').click()
     assert page.locator('#adminPin').count() == 1
     assert page.locator('#cloudToken').count() == 0
     page.locator('#adminPin').fill(test_pin)
     page.locator('[data-action="saveCloudConfig"]').click()
     page.wait_for_timeout(500)
     assert page.locator('#adminPin').count() == 0
-    page.locator('#navToggle').click()
-    page.locator('#nav [data-tab="settings"]').click()
+    page.locator('#bottomNav [data-tab="settings"]').click()
     assert '已解锁' in page.locator('#root').inner_text()
     page.locator('[data-action="lockCloud"]').click()
     assert page.locator('#adminPin').count() == 1
@@ -314,8 +291,7 @@ with sync_playwright() as pw:
     conflict_page.wait_for_timeout(2000)
     assert actions == finished_actions, f'background request detected without user activity: {actions[len(finished_actions):]}'
     # Switching a H5 view is an explicit event; it may check the version once.
-    conflict_page.locator('#navToggle').click()
-    conflict_page.locator('#nav [data-tab="scopes"]').click()
+    conflict_page.locator('#bottomNav [data-tab="scopes"]').click()
     conflict_page.wait_for_function("document.getElementById('cloudSidebarStatus')?.textContent.includes('已同步')", timeout=6000)
     conflict_page.wait_for_timeout(400)
     assert actions.count('ping') >= 1, f'expected on-navigation version check, got {actions}'

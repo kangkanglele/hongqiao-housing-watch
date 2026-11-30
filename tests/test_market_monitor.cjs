@@ -18,7 +18,7 @@ assert.ok(html.includes('-0.5'));
 assert.ok(html.includes('-5.3'));
 assert.ok(html.includes('11,292'));
 assert.ok(html.includes('未来底部情景概率'));
-assert.ok(html.includes('反弹确认'));
+assert.ok(html.includes('什么情况下才算真正反弹？'));
 assert.ok(html.includes('国家统计局'));
 assert.ok(!html.includes('marketOpenObservation'),'read-only dashboard must not expose edit action');
 const editable=api.renderDashboard(data,true);
