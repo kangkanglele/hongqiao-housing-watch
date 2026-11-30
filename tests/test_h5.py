@@ -216,19 +216,8 @@ with sync_playwright() as pw:
     assert dock_align <= 2, f'upload queue must be right-aligned inside the header margin: {dock_align}'
     page.set_viewport_size({'width':320,'height':740})
     assert page.evaluate('document.documentElement.scrollWidth <= window.innerWidth + 2'), '320px layout must not scroll horizontally'
-    start_fab = page.locator('#fabNew').bounding_box()
-    page.mouse.move(start_fab['x']+start_fab['width']/2,start_fab['y']+start_fab['height']/2)
-    page.mouse.down()
-    page.mouse.move(86,235,steps=8)
-    page.mouse.up()
-    moved_fab = page.locator('#fabNew').bounding_box()
-    assert abs(moved_fab['x']-start_fab['x']) > 30, 'floating add button should be draggable'
-    assert page.evaluate("localStorage.getItem('HQ_FAB_POSITION_V1')") is not None, 'dragged FAB position must persist'
-    assert page.locator('#adminPin').count() == 0 and page.locator('#overlay .shade').count() == 0, 'drag release must not trigger new listing'
-    page.reload(wait_until='domcontentloaded')
-    page.wait_for_function("document.querySelectorAll('.bh-metric-value').length === 4")
-    restored_fab = page.locator('#fabNew').bounding_box()
-    assert abs(moved_fab['x']-restored_fab['x']) <= 2, 'FAB position should be restored on page reload'
+    assert page.locator('.bh-header-create').is_visible(), 'published header create button replaces the old floating FAB'
+    assert page.locator('#fabNew').is_hidden(), 'obsolete floating FAB should remain hidden'
     # Opening a property modal must shade the sticky top bar too.
     page.locator('.bh-listing-main').first.click()
     assert page.locator('#overlay .detail-shade').count() == 1
