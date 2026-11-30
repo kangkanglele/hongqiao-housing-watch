@@ -67,9 +67,9 @@ assert.equal(state.houses[0].floorBand,'中楼层/7层');
 assert.equal(state.houses[0].rooms,'1室1厅');
 assert.equal(state.listingCandidates.length,0,'a candidate duplicated by an existing house must be removed');
 assert.equal(state.linkLedger.find(x=>x.key==='ke:101126703003').houseId,state.houses[0].id);
-assert.equal(snapshotPostCalls,3,'metadata-only update and candidate cleanup must commit once');
+assert.equal(snapshotPostCalls,2,'metadata-only update and candidate cleanup must commit once');
 state.houses[0].defects=['duplex'];state.houses[0].note='现场测试重要备注';
-const changed=await call('capture',{record:{...item,price:54}},session);assert.equal(changed.body.status,'updated');assert.equal(state.houses.length,1);assert.equal(state.houses[0].price,54);assert.ok(state.houses[0].defects.includes('duplex'));assert.equal(state.houses[0].note,'现场测试重要备注');assert.equal(state.houses[0].events.filter(x=>x.kind==='price').length,1);assert.equal(snapshotPostCalls,2,'price update must use one snapshot POST');
+const changed=await call('capture',{record:{...item,price:54}},session);assert.equal(changed.body.status,'updated');assert.equal(state.houses.length,1);assert.equal(state.houses[0].price,54);assert.ok(state.houses[0].defects.includes('duplex'));assert.equal(state.houses[0].note,'现场测试重要备注');assert.equal(state.houses[0].events.filter(x=>x.kind==='price').length,1);assert.equal(snapshotPostCalls,3,'price update must use one snapshot POST');
 const unknown=await call('capture',{record:{...item,platform:'我爱我家',url:'https://m.5i5j.com/tj/ershoufang/819644244.html',platformId:'819644244',community:''}},session);
 assert.equal(unknown.body.status,'pending_community');assert.equal(state.houses.length,1);assert.equal(state.listingCandidates.length,1);assert.equal(snapshotPostCalls,4,'pending candidate must use one snapshot POST');
 // If the candidate already has a confirmed monitored community, use it when
