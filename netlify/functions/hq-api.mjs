@@ -170,7 +170,7 @@ function mergeRecord(state,input){
    const nextImages=[...new Set([...oldImages,...images])].slice(0,25);
    if(nextImages.length!==oldImages.length){candidate.sourceImages=nextImages;mutation=true;}
    if(incomingTitle&&candidate.title!==incomingTitle){candidate.title=incomingTitle;mutation=true;}
-   for(const [k,v] of [['area',area],['price',price],['floor',floor],['totalFloors',total],['rooms',str(input.rooms,50)],['floorBand',str(input.floorBand,60)],['orient',str(input.orientation,30)],['elevator',str(input.elevator,10)]){
+   for(const [k,v] of [['area',area],['price',price],['floor',floor],['totalFloors',total],['rooms',str(input.rooms,50)],['floorBand',str(input.floorBand,60)],['orient',str(input.orientation,30)],['elevator',str(input.elevator,10)]]){
     if(v!==null&&v!==undefined&&v!==''&&candidate[k]!==v){candidate[k]=v;mutation=true;}
    }
    if(isValidCommunity(inputCommunity)&&candidate.community!==inputCommunity){candidate.community=inputCommunity;mutation=true;}
