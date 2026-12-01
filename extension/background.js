@@ -128,7 +128,22 @@ async function login(pin){
 }
 
 const imageQueueKey=(item)=>String(item.listingKey||'')+'|'+String(item.imageUrl||'');
-async function enqueueListingMedia(record,houseId,candidateId){
+function capturePageContext(item){
+ if(!item)return null;
+ const tabId=item._captureTabId||item.captureTabId||null;
+ const url=item._captureUrl||item.pageUrl||'';
+ const epoch=item._captureEpoch??item.captureEpoch;
+ return tabId&&url?{tabId,url,epoch,record:item._captureRecord||item.captureRecord||null}:null;
+}
+async function completePageCaptureIfReady(context,message){
+ if(!context?.tabId||!context.url)return false;
+ const state=await getState(),key=listingPageIdentity(context.url);
+ const textPending=(state.queue||[]).some(x=>x._captureTabId===context.tabId&&listingPageIdentity(x._captureUrl)===key);
+ const mediaPending=(state.mediaQueue||[]).some(x=>x.captureTabId===context.tabId&&x.capturePageKey===key);
+ if(textPending||mediaPending)return false;
+ return setPageCaptureState(context.tabId,context.url,'synced',message||'采集成功，房源信息与照片均已保存',context.record,context.epoch);
+}
+async function enqueueListingMedia(record,houseId,candidateId,context={}){
  const validHouse=/^TJ-HQ-\d+$/.test(String(houseId||''));
  const validCandidate=/^PENDING-(?:5I5J-|KE-)\d{8,}$/.test(String(candidateId||''));
  if(!validHouse&&!validCandidate)return;
@@ -137,8 +152,16 @@ async function enqueueListingMedia(record,houseId,candidateId){
  const pending=Array.isArray(state.mediaQueue)?state.mediaQueue:[],
        done=new Set(Array.isArray(state.mediaDone)?state.mediaDone:[]);
  const listingKey=(record.platform==='我爱我家'?'5i5j:':'ke:')+record.platformId;
+ const pageUrl=context.url||record._captureUrl||record.url||'';
+ const pageKey=listingPageIdentity(pageUrl);
+ const tabId=context.tabId||record._captureTabId||null;
+ const epoch=context.epoch??record._captureEpoch;
  for(let i=0;i<urls.length;i++){
-  const item={imageUrl:urls[i],index:i,houseId:validHouse?houseId:'',candidateId:validCandidate?candidateId:'',listingKey,platformId:record.platformId};
+  const item={
+   imageUrl:urls[i],index:i,houseId:validHouse?houseId:'',candidateId:validCandidate?candidateId:'',
+   listingKey,platformId:record.platformId,captureTabId:tabId,pageUrl,capturePageKey:pageKey,captureEpoch:epoch,
+   captureRecord:{platform:record.platform,platformId:record.platformId,url:pageUrl,title:record.title||'',community:record.community||'',area:record.area||null,price:record.price||null}
+  };
   item.queueId=imageQueueKey(item);item.attempts=0;
   if(!done.has(item.queueId)&&!pending.some(x=>x.queueId===item.queueId))pending.push(item);
  }
@@ -152,19 +175,27 @@ async function flushMediaQueue(tabId,manual=false){
   const state=await getState(),session=state.session;
   let queue=Array.isArray(state.mediaQueue)?state.mediaQueue:[];
   if(!queue.length)return {ok:true,queued:0};
-  if(!session)return {ok:false,queued:queue.length,authRequired:true};
+  if(!session){
+   for(const item of queue){
+    const context=capturePageContext(item);
+    if(context)await setPageCaptureState(context.tabId,context.url,'error','照片已留在本机待传队列，当前需要重新连接云端',context.record,context.epoch);
+   }
+   return {ok:false,queued:queue.length,authRequired:true};
+  }
   let complete=0;
   for(const next of [...queue]){
    if(next.attempts>=3&&!manual)continue;
    const live=await getState();
    const current=(live.mediaQueue||[]).find(x=>x.queueId===next.queueId);
    if(!current)continue;
+   const context=capturePageContext(current)|| (tabId?{tabId,url:'',epoch:undefined}:null);
    try{
+    if(context?.url)await setPageCaptureState(context.tabId,context.url,'syncing','正在将官网图片归档到私人 Google Drive：'+(complete+1)+'/'+queue.length,context.record,context.epoch);
     await setStatus('syncing','正在将官网图片归档到私人 Google Drive：'+(complete+1)+'/'+queue.length,tabId);
     let uploaded=current.uploadedFile;
     if(!uploaded){
      uploaded=await self.HQMediaExtension.upload(current,session,pct=>{
-       if(pct===100)notifyTab(tabId,{phase:'syncing',message:'图片已传至 Drive，正在登记房源…'});
+      if(pct===100&&context?.url)setPageCaptureState(context.tabId,context.url,'syncing','图片已传至 Drive，正在登记房源…',context.record,context.epoch);
      });
      const state2=await getState(),items=state2.mediaQueue||[];
      const at=items.findIndex(x=>x.queueId===current.queueId);
@@ -177,6 +208,7 @@ async function flushMediaQueue(tabId,manual=false){
     await chrome.storage.local.set({mediaQueue:remaining,mediaDone:done.slice(-1000)});
     complete++;
     await setStatus('synced','已归档 '+complete+' 张图片到 Drive，房源文本与图片分别同步成功',tabId);
+    if(context?.url)await completePageCaptureIfReady(context,'采集成功，房源信息与照片均已保存');
    }catch(error){
     const state2=await getState(),items=state2.mediaQueue||[];
     const at=items.findIndex(x=>x.queueId===current.queueId);
@@ -184,6 +216,7 @@ async function flushMediaQueue(tabId,manual=false){
     await chrome.storage.local.set({mediaQueue:items});
     if(/PIN 会话/.test(String(error.message||'')))await chrome.storage.local.remove('session');
     await setStatus('error','房源文本已保存，图片留在待传队列：'+error.message,tabId);
+    if(context?.url)await setPageCaptureState(context.tabId,context.url,'error','房源信息已保存，但照片归档失败：'+(error.message||String(error)),context.record,context.epoch);
     break;
    }
   }
@@ -193,7 +226,6 @@ async function flushMediaQueue(tabId,manual=false){
   return {ok:remaining===0,queued:remaining,retryable,completed:complete};
  }finally{mediaBusy=false;}
 }
-
 async function capture(record,tabId){
  if(!record||!['贝壳','链家','我爱我家'].includes(record.platform)||!/^\d{8,}$/.test(String(record.platformId||'')))throw Error('仅接收贝壳、链家或我爱我家官网单套详情页');
  const current=await getState(),queue=Array.isArray(current.queue)?current.queue:[];
