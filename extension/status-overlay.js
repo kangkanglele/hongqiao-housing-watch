@@ -22,7 +22,7 @@
  function show(data){
   clearTimeout(hideTimer);
   const phase=data.phase||'idle';
-  title.textContent=phase==='synced'?'采集成功':phase==='error'?'采集失败':phase==='offline'?'网络暂不可用':phase==='extracting'||phase==='syncing'?'正在采集房源':phase==='auth_required'?'等待 PIN 授权':'房源已暂存';
+  title.textContent=phase==='synced'?'采集成功':phase==='error'?'采集失败':phase==='offline'?'网络暂不可用':phase==='extracting'?'正在读取房源':phase==='syncing'?'正在同步房源':phase==='auth_required'?'等待 PIN 授权':'房源已暂存';
   message.textContent=data.message||'';
   dot.textContent=(phase==='extracting'||phase==='syncing')?'...':phase==='synced'?'✓':phase==='error'?'×':'';
   panel.classList.add('show');
