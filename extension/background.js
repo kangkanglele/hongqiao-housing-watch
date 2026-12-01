@@ -1,6 +1,6 @@
 'use strict';
 importScripts('media-upload.js');
-const API='https://hongqiao-housing-watch.netlify.app/.netlify/functions/hq-api';
+const API='https://deploy-preview-14--hongqiao-housing-watch.netlify.app/.netlify/functions/hq-api';
 const ALARM='hq_failed_sync_retry';
 let busy=false,mediaBusy=false;
 const capturingTabs=new Set();
