@@ -151,7 +151,7 @@ async function send(type,rest={}){return new Promise(resolve=>chrome.runtime.onM
  assert.equal(maxActiveUploads,2,'photo uploads should run with a bounded concurrency of two');
  assert.equal(data.mediaDone.filter(x=>x.startsWith('batch-photo-')).length,5);
  assert.equal(data.mediaProgress.phase,'done');
- assert.ok(data.syncStatus.includes('归档 5 张照片'));
+ assert.ok(data.syncStatus.includes('归档 5 张图片'));
  
  activeUrl='https://example.com/';
  await chrome.tabs.onUpdated.fn(44,{status:'loading',url:activeUrl},{id:44,url:activeUrl});
