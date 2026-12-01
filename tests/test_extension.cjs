@@ -51,6 +51,10 @@ const context={chrome,fetch,Date,Set,Array,Promise,console,Error,JSON,Math,Strin
 context.self=context;
 context.importScripts=(...files)=>{for(const file of files)vm.runInNewContext(fs.readFileSync(path.resolve(__dirname,'../extension',file),'utf8'),context)};
 vm.runInNewContext(fs.readFileSync(path.resolve(__dirname,'../extension/background.js'),'utf8'),context);
+context.self.HQMediaExtension={
+ upload:async item=>({driveFileId:'mock-drive-file-123456',name:'mock.jpg',mimeType:'image/jpeg',size:123,sourceUrl:item.imageUrl}),
+ attach:async()=>({ok:true,status:'added'})
+};
 const sleep=ms=>new Promise(resolve=>setTimeout(resolve,ms));
 async function send(type,rest={}){return new Promise(resolve=>chrome.runtime.onMessage.fn({type,...rest},{},resolve))}
 (async()=>{
