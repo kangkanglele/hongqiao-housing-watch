@@ -357,22 +357,30 @@ async function flush(tabId){
 async function captureActiveTab(visitStatus='未看',visitStatusExplicit=false){
  const [tab]=await chrome.tabs.query({active:true,currentWindow:true});
  if(!tab?.id)throw Error('没有找到当前浏览器标签页');
- const tabId=tab.id;
+ const tabId=tab.id,pageUrl=tab.url||'';
+ const key=listingPageIdentity(pageUrl);
+ if(!key){
+  await chrome.action.setBadgeText({tabId,text:''});
+  await chrome.action.setTitle({tabId,title:'红桥房源采集助手'});
+  throw Error('当前页面不是贝壳、链家或我爱我家的单套房源详情页');
+ }
  if(capturingTabs.has(tabId))return {ok:true,busy:true};
  capturingTabs.add(tabId);
+ const epoch=await currentTabEpoch(tabId);
+ let record=null;
  try{
   await chrome.storage.local.set({activeTabId:tabId});
-  try{await chrome.scripting.executeScript({target:{tabId},files:['status-overlay.js']});}catch(_){}
-  await setStatus('extracting','正在读取当前房源页面…',tabId);
+  await setPageCaptureState(tabId,pageUrl,'extracting','正在读取当前房源页面…',null,epoch);
   const result=await chrome.scripting.executeScript({target:{tabId},files:['extract.js']});
-  const record=result?.[0]?.result;
+  record=result?.[0]?.result;
   if(!record||record.error)throw Error(record?.error||'未能读取房源信息');
   record.visitStatus=['未看','看房','看过'].includes(visitStatus)?visitStatus:'未看';
   record.visitStatusExplicit=visitStatusExplicit===true;
   await setStatus('queued','已识别房源，正在本机留存…',tabId,{lastCapture:record});
-  return await capture(record,tabId);
+  return await capture(record,tabId,pageUrl,epoch);
  }catch(error){
   await setStatus('error','采集失败：'+(error.message||String(error)),tabId,{lastError:error.message||String(error)});
+  await setPageCaptureState(tabId,pageUrl,'error','采集失败：'+(error.message||String(error)),record,epoch);
   throw error;
  }finally{capturingTabs.delete(tabId);}
 }
@@ -382,8 +390,8 @@ chrome.runtime.onMessage.addListener((message,sender,reply)=>{
   if(message?.type==='CAPTURE')return capture(message.record,message.tabId||sender.tab?.id);
   if(message?.type==='AUTH')return login(String(message.pin||''));
   if(message?.type==='STATUS'){
-   const current=await getState();
-   return {ok:true,queued:(current.queue||[]).length,mediaQueued:(current.mediaQueue||[]).length,authed:!!current.session,status:current.syncStatus||'',phase:current.syncPhase||'idle',lastSyncedAt:current.lastSyncedAt||'',lastCapture:current.lastCapture||null,lastResult:current.lastResult||null,lastError:current.lastError||''};
+   const current=await getState(),page=await activePageStatus();
+   return {ok:true,queued:(current.queue||[]).length,mediaQueued:(current.mediaQueue||[]).length,authed:!!current.session,status:current.syncStatus||'',phase:current.syncPhase||'idle',lastSyncedAt:current.lastSyncedAt||'',lastCapture:current.lastCapture||null,lastResult:current.lastResult||null,lastError:current.lastError||'',...page};
   }
   if(message?.type==='WAKE_SYNC')return flush(message.tabId||sender.tab?.id);
   if(message?.type==='SET_IMAGE_COUNT'){
@@ -398,8 +406,13 @@ chrome.runtime.onMessage.addListener((message,sender,reply)=>{
 chrome.alarms.onAlarm.addListener(alarm=>{if(alarm.name===ALARM)flush()});
 chrome.runtime.onStartup.addListener(()=>flush());
 chrome.runtime.onInstalled.addListener(()=>flush());
-chrome.storage.onChanged.addListener(async(changes,area)=>{
- if(area!=='local'||!changes.queue)return;
- const queue=changes.queue.newValue||[];
- await reportBadge(null,queue.length?'queued':'synced',queue.length);
+chrome.tabs.onUpdated.addListener((tabId,changeInfo)=>{
+ if(changeInfo.status==='loading'||changeInfo.url)clearTabCaptureState(tabId);
+ else if(changeInfo.status==='complete')refreshTabBadge(tabId);
+});
+chrome.tabs.onActivated.addListener(({tabId})=>refreshTabBadge(tabId));
+chrome.tabs.onRemoved.addListener(async tabId=>{
+ const state=await getState(),states={...(state.pageCaptureStates||{})},epochs={...(state.tabEpochs||{})};
+ delete states[String(tabId)];delete epochs[String(tabId)];
+ await chrome.storage.local.set({pageCaptureStates:states,tabEpochs:epochs});
 });
