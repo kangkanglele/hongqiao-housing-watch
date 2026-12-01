@@ -13,6 +13,7 @@
   ],
   "host_permissions": [
     "https://hongqiao-housing-watch.netlify.app/*",
+    "https://deploy-preview-14--hongqiao-housing-watch.netlify.app/*",
     "https://*.ljcdn.com/*",
     "https://*.ke.com/*",
     "https://*.lianjia.com/*",
