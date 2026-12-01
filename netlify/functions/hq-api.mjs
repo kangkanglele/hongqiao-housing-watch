@@ -216,7 +216,7 @@ function mergeRecord(state,input){
     platform:id.channel,platformListingId:id.id,listingKey:id.key,
     originalUrl:url,canonicalUrl:id.canonical,community:community||'待匹配小区',
     title:incomingTitle||id.channel+' · '+id.id,area,price,
-    rooms:str(input.rooms,50),floor,floorBand:str(input.floorBand,60),
+    rooms:str(input.rooms,50),floor,totalFloors:total,floorBand:str(input.floorBand,60),
     orient:str(input.orientation,30),elevator:str(input.elevator,10)||'未知',
     firstSeen:now,lastSeen:now,
     recordStatus:outsideScope?'小区不在当前监控目录':'核心资料待补全',
