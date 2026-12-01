@@ -31,6 +31,22 @@ for(const [host,expected] of [
 const html=read('site/index.html');
 const inline=html.slice(html.lastIndexOf('<script>')+8,html.lastIndexOf('</script>'));
 new vm.Script(inline,{filename:'site inline'});
+// The listing resolver must read the current photo schema as well as legacy fields.
+const imageStart=inline.indexOf('function firstImage(h){');
+const imageEnd=inline.indexOf('function nextHouseId',imageStart);
+assert.ok(imageStart>=0&&imageEnd>imageStart,'listing photo resolver must exist in the main page');
+const imageContext={esc:value=>String(value),metricIcon:()=>'<svg></svg>'};
+vm.runInNewContext(inline.slice(imageStart,imageEnd)+';this.firstImage=firstImage;this.photoMarkup=photoMarkup;',imageContext,{filename:'listing-photo-resolver'});
+const drivePreview='data:image/jpeg;base64,dGVzdA==';
+const sourcePhoto='https://img.ljcdn.com/test-listing-photo.jpg';
+assert.equal(imageContext.firstImage({media:[{mimeType:'image/jpeg',previewData:drivePreview}]}),drivePreview,'Drive archived thumbnail must be used by the listing resolver');
+assert.ok(imageContext.photoMarkup({media:[{mimeType:'image/jpeg',previewData:drivePreview}]},'thumb').includes('src="'+drivePreview+'"'),'Drive preview must render as a real listing img');
+assert.equal(imageContext.firstImage({sourceImages:[sourcePhoto]}),sourcePhoto,'Chrome-captured sourceImages must be a fallback cover');
+assert.ok(imageContext.photoMarkup({sourceImages:[sourcePhoto]},'thumb').includes('src="'+sourcePhoto+'"'),'sourceImages fallback must render in the listing card');
+assert.equal(imageContext.firstImage({media:[{mimeType:'image/webp',sourceUrl:'https://img.ke.com/listing.webp'}]}),'https://img.ke.com/listing.webp','archived media source URL is a fallback when no compact preview exists');
+assert.equal(imageContext.firstImage({photoData:'https://example.com/manual.jpg',media:[{mimeType:'image/jpeg',previewData:drivePreview}]}),'https://example.com/manual.jpg','legacy user-selected cover retains priority');
+assert.equal(imageContext.firstImage({media:[{mimeType:'video/mp4',previewData:drivePreview}]}),'','video preview must never be used as a listing photo');
+assert.equal(imageContext.firstImage({}), '','records without a usable photo keep the placeholder');
 for(const p of ['site/media-client.js','extension/media-upload.js','extension/background.js','extension/popup.js']){
  new vm.Script(read(p),{filename:p});
 }

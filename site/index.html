@@ -369,7 +369,32 @@ function sanitizeState(s){
  s.benchmarks=(s.benchmarks||[]).filter(b=>b.url&&/\/solds\/\d{7,}(?:\.html)?(?:[?#].*)?$/i.test(new URL(b.url,'https://tj.5i5j.com').pathname));
  return s;
 }
-function firstImage(h){const src=String(h?.photoData||h?.imageUrl||'');return /^data:image\/(?:jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(src)||/^https:\/\//i.test(src)?src:''}
+function firstImage(h){
+ const valid=value=>{
+  const src=String(value||'').trim();
+  return /^data:image\/(?:jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(src)||/^https:\/\//i.test(src)?src:'';
+ };
+ // Keep legacy/manual photos first so existing user-selected covers never change.
+ const legacy=valid(h?.photoData)||valid(h?.imageUrl);
+ if(legacy)return legacy;
+ // Chrome-captured and Drive-archived images are stored in media[].previewData.
+ // Prefer the compact local preview: Drive's /view URL is an HTML page, not an image.
+ const media=Array.isArray(h?.media)?h.media:[];
+ for(const item of media){
+  if(!/^image\/(?:jpeg|png|webp)$/i.test(String(item?.mimeType||'')))continue;
+  const preview=valid(item?.previewData);
+  if(preview)return preview;
+ }
+ // Fall back to the archived media source URL or the page images extracted by Chrome.
+ for(const item of media){
+  if(!/^image\/(?:jpeg|png|webp)$/i.test(String(item?.mimeType||'')))continue;
+  const source=valid(item?.sourceUrl);
+  if(source)return source;
+ }
+ const sourceImages=Array.isArray(h?.sourceImages)?h.sourceImages:[];
+ for(const source of sourceImages){const image=valid(source);if(image)return image;}
+ return '';
+}
 function photoMarkup(h,mode='card'){
  const img=firstImage(h);
  return `<div class="property-photo ${mode}">${img?`<img alt="房源照片（用户提供）" src="${esc(img)}" loading="lazy" referrerpolicy="no-referrer">`:`<div class="photo-placeholder" role="img" aria-label="房源暂无照片"><span class="photo-symbol">${metricIcon('house')}</span></div>`}${img?'<span class="photo-label">实地／来源照片</span>':''}</div>`;
