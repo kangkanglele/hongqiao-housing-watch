@@ -1,29 +1,34 @@
 'use strict';
 const $=selector=>document.querySelector(selector);
-let captureInFlight=false,refreshSequence=0;
+let captureInFlight=false,retryInFlight=false,refreshSequence=0,retryMessage='',retryMessagePhase='';
 function render(state){
  const pageIsListing=state.pageIsListing===true,page=state.pageCapture||null;
  const pagePhase=page?.phase||'idle';
- const phase=captureInFlight&&!['error','synced'].includes(pagePhase)
-  ?pagePhase==='syncing'?'syncing':'extracting':pagePhase;
- const working=captureInFlight||phase==='extracting'||phase==='syncing';
+ const phase=retryInFlight?'syncing':captureInFlight&&!['error','synced'].includes(pagePhase)
+  ?pagePhase==='syncing'?'syncing':'extracting':retryMessagePhase||pagePhase;
+ const working=captureInFlight||retryInFlight||phase==='extracting'||phase==='syncing';
  let symbol='';
- if(pageIsListing){
-  if(working)symbol='...';
-  else if(phase==='synced')symbol='✓';
+ if(working)symbol='...';
+ else if(pageIsListing||retryMessagePhase){
+  if(phase==='synced')symbol='✓';
   else if(phase==='error')symbol='×';
  }
  $('#statusCard').dataset.phase=phase;
  $('#statusIcon').textContent=symbol;
  $('#statusIcon').hidden=!symbol;
  $('#statusIcon').dataset.working=String(working);
- $('#statusTitle').textContent=!pageIsListing?'等待房源详情页':
+ $('#statusTitle').textContent=retryInFlight?'正在重新同步':
+  retryMessagePhase==='synced'?'同步完成':retryMessagePhase==='error'?'同步未完成':
+  !pageIsListing?'等待房源详情页':
   phase==='synced'?'采集成功':phase==='error'?'采集失败':
   phase==='extracting'?'正在识别房源':phase==='syncing'?'正在同步房源':'尚未开始采集';
- $('#statusMessage').textContent=captureInFlight&&pagePhase==='idle'
-  ?'已收到点击，正在读取当前房源页面…'
-  :page?.message||
-   (pageIsListing?'当前房源尚未采集，点击「采集并加入房源」开始':'请先打开贝壳、链家或我爱我家的单套房源详情页');
+ $('#statusMessage').textContent=retryInFlight
+  ?state.status||'正在检查本机待同步房源和图片…'
+  :retryMessage||(
+   captureInFlight&&pagePhase==='idle'
+    ?'已收到点击，正在读取当前房源页面…'
+    :page?.message||(pageIsListing?'当前房源尚未采集，点击「采集并加入房源」开始':'请先打开贝壳、链家或我爱我家的单套房源详情页')
+  );
  $('#connection').textContent=state.authed?'云端已连接':'未连接';
  const record=page?.record;
  if(pageIsListing&&record){
@@ -34,14 +39,21 @@ function render(state){
  }else $('#listing').hidden=true;
  const button=$('#recapture');
  button.disabled=!pageIsListing||working;
- button.textContent=working?(phase==='syncing'?'正在同步…':'正在识别…'):'采集并加入房源';
+ button.textContent=working?(retryInFlight?'正在同步…':phase==='syncing'?'正在同步…':'正在识别…'):'采集并加入房源';
  button.dataset.busy=String(working);
  button.setAttribute('aria-busy',String(working));
  $('#auth').hidden=!!state.authed;
  $('#queueCount').textContent=(state.queued||0)+' 条房源、'+(state.mediaQueued||0)+' 张图片待同步';
  $('#lastSynced').textContent=state.lastSyncedAt?'上次成功：'+new Date(state.lastSyncedAt).toLocaleString('zh-CN'):'尚未同步';
- $('#retry').disabled=!(state.queued||state.mediaQueued);
- $('#retry').style.opacity=(state.queued||state.mediaQueued)?1:.5;
+ const progress=state.mediaProgress||{};
+ const showProgress=working&&['uploading','attaching'].includes(progress.phase);
+ $('#syncProgress').hidden=!showProgress;
+ $('#syncProgressFill').style.width=Math.max(0,Math.min(100,Number(progress.percent)||0))+'%';
+ $('#syncProgressText').textContent=progress.message||'正在同步照片…';
+ const pending=!!((state.queued||0)+(state.mediaQueued||0));
+ $('#retry').disabled=retryInFlight||!pending;
+ $('#retry').textContent=retryInFlight?'正在同步…':'重新同步';
+ $('#retry').dataset.busy=String(retryInFlight);
 }
 async function refresh(){
  const sequence=++refreshSequence;
@@ -76,7 +88,8 @@ $('#imageCount').addEventListener('change',async e=>{
 });
 $('#visitStatus').addEventListener('change',()=>{visitStatusExplicit=true;});
 $('#recapture').addEventListener('click',async()=>{
- if(captureInFlight)return;
+ if(captureInFlight||retryInFlight)return;
+ retryMessage='';retryMessagePhase='';
  captureInFlight=true;
  const button=$('#recapture');
  button.disabled=true;
@@ -101,24 +114,54 @@ $('#recapture').addEventListener('click',async()=>{
   captureInFlight=false;
   await refresh();
   if(requestError){
-   $('#statusCard').dataset.phase='error';
-   $('#statusIcon').hidden=false;
-   $('#statusIcon').textContent='×';
-   $('#statusIcon').dataset.working='false';
-   $('#statusTitle').textContent='采集失败';
-   $('#statusMessage').textContent=requestError;
-   button.disabled=false;
-   button.dataset.busy='false';
-   button.setAttribute('aria-busy','false');
-   button.textContent='重新采集';
+   retryMessage=requestError;retryMessagePhase='error';
+   render(await chrome.runtime.sendMessage({type:'STATUS'}).catch(()=>({})));
   }
  }
 });
 $('#retry').addEventListener('click',async()=>{
- $('#statusMessage').textContent='正在重试本机待同步队列…';
- await chrome.runtime.sendMessage({type:'WAKE_SYNC'});
- await chrome.runtime.sendMessage({type:'RETRY_IMAGES'});
- await refresh();
+ if(retryInFlight)return;
+ retryInFlight=true;retryMessage='';retryMessagePhase='';
+ $('#statusCard').dataset.phase='syncing';
+ $('#statusIcon').hidden=false;
+ $('#statusIcon').textContent='...';
+ $('#statusIcon').dataset.working='true';
+ $('#statusTitle').textContent='正在重新同步';
+ $('#statusMessage').textContent='正在检查本机待同步房源和图片…';
+ $('#retry').disabled=true;
+ $('#retry').textContent='正在同步…';
+ $('#retry').dataset.busy='true';
+ try{
+  const before=await chrome.runtime.sendMessage({type:'STATUS'});
+  if(!((before?.queued||0)+(before?.mediaQueued||0))){
+   retryMessage='当前没有待同步的房源或图片。';
+   retryMessagePhase='synced';
+  }else{
+   const result=await chrome.runtime.sendMessage({type:'WAKE_SYNC'});
+   const after=await chrome.runtime.sendMessage({type:'STATUS'});
+   if(result?.busy){
+    retryMessage='已有同步任务正在运行，请稍候；当前队列不会重复提交。';
+    retryMessagePhase='syncing';
+   }else if(!result?.ok){
+    retryMessage=result?.error||after?.status||'同步未完成，待同步内容仍保留在本机。';
+    retryMessagePhase='error';
+   }else if((after?.queued||0)+(after?.mediaQueued||0)){
+    retryMessage='仍有 '+(after.queued||0)+' 条房源、'+(after.mediaQueued||0)+' 张图片待同步；失败内容已保留，可稍后重试。';
+    retryMessagePhase='error';
+   }else{
+    retryMessage=after?.status||'同步完成，待同步队列已清空。';
+    retryMessagePhase='synced';
+   }
+  }
+ }catch(error){
+  retryMessage=error.message||String(error);
+  retryMessagePhase='error';
+ }finally{
+  retryInFlight=false;
+  await refresh();
+  const state=await chrome.runtime.sendMessage({type:'STATUS'}).catch(()=>({}));
+  render(state||{});
+ }
 });
 chrome.storage.onChanged.addListener((_changes,area)=>{if(area==='local')refresh()});
 init();
