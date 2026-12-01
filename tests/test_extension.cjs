@@ -33,7 +33,9 @@ const chrome={
   }
  },
  tabs:{
-  query:async()=>[{id:44,url:'https://m.ke.com/tj/ershoufang/101126703003.html'}],
+  query:async()=>[{id:44,url:activeUrl}],
+  get:async tabId=>({id:tabId,url:activeUrl}),
+  onUpdated:event(),onActivated:event(),onRemoved:event(),
   sendMessage:async(tabId,message)=>{overlayMessages.push({tabId,message});return true}
  },
  runtime:{onMessage:event(),onStartup:event(),onInstalled:event()}
