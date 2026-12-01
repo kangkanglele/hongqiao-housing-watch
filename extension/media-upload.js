@@ -64,7 +64,7 @@ self.HQMediaExtension=(()=>{
   return {...finish.file,source:'网站照片',sourceUrl:item.imageUrl,previewData};
  }
  async function attach(item,session,file){
-  return post(session,'mediaAttach',{houseId:item.houseId,media:file});
+  return post(session,'mediaAttach',{houseId:item.houseId||'',candidateId:item.candidateId||'',media:file});
  }
  return {upload,attach,validUrl,post};
 })();
