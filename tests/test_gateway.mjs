@@ -145,6 +145,29 @@ assert.equal(state.houses[0].media.length,2);
 assert.equal(state.houses[0].media[1].mimeType,'video/mp4');
 assert.equal(snapshotPostCalls,beforeMediaAttach+2,'video association must also save one atomic snapshot');
 
+// Website photos can be archived while a listing is still outside the monitored
+// community directory; if it is later added to the scope, those Drive previews
+// must carry forward into the formal house record.
+const outCandidate=state.listingCandidates.find(x=>x.listingKey==='5i5j:819741515');
+assert.ok(outCandidate,'out-of-scope candidate should remain available for review');
+const candidateMedia={driveFileId:'drive-candidate-image-123456',mimeType:'image/jpeg',name:'livingroom.jpg',size:23456,source:'网站照片',sourceUrl:outsideItem.images[0],previewData:'data:image/jpeg;base64,dGVzdA=='};
+const beforeCandidateMedia=snapshotPostCalls;
+const candidateAttach=await call('mediaAttach',{candidateId:outCandidate.candidateId,media:candidateMedia},session);
+assert.equal(candidateAttach.status,200);
+assert.equal(candidateAttach.body.status,'added');
+assert.equal(outCandidate.media.length,1);
+assert.equal(outCandidate.media[0].previewData,candidateMedia.previewData);
+assert.equal(snapshotPostCalls,beforeCandidateMedia+1,'candidate media attachment must commit one snapshot');
+const candidateDuplicate=await call('mediaAttach',{candidateId:outCandidate.candidateId,media:candidateMedia},session);
+assert.equal(candidateDuplicate.body.status,'unchanged');
+assert.equal(outCandidate.media.length,1,'candidate photo retries must not duplicate media');
+state.scopes.push({id:'S7',name:'涟源里',env:'B'});
+const nowInScope=await call('capture',{record:outsideItem},session);
+assert.equal(nowInScope.body.status,'created','adding the community to the monitored scope should promote the candidate on recapture');
+assert.equal(state.listingCandidates.length,0);
+assert.equal(state.houses[2].community,'涟源里');
+assert.equal(state.houses[2].media[0].driveFileId,candidateMedia.driveFileId,'archived candidate photos must carry into the formal house');
+assert.equal(state.houses[2].sourceImages.length,2,'source gallery URLs must carry into the formal house');
 
 // H5 now uses the exact same one-request Apps Script POST as the extension.
 const snapshotInvalid=await call('snapshotCommit',{expectedVersion:version,state:{houses:'invalid',scopes:[]} },session);
