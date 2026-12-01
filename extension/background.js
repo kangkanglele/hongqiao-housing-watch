@@ -137,6 +137,12 @@ async function capture(record,tabId){
  const result=await flush(tabId);
  return {ok:true,queued:(await getState()).queue?.length||0,authed:true,...result};
 }
+function captureOutcomeMessage(result){
+ const status=String(result?.status||'saved');
+ if(status.startsWith('pending_'))return '已保存到云端，但核心资料仍待补全；请检查页面字段后重新采集';
+ if(status.startsWith('outside_scope'))return '房源资料已采集完整，但小区不在当前监控目录；已转入「监控外房源」';
+ return '同步成功！房源已写入云端';
+}
 async function flush(tabId){
  if(busy)return {ok:true,busy:true};
  busy=true;
@@ -146,7 +152,10 @@ async function flush(tabId){
   if(!queue.length){
    const m=await flushMediaQueue(tabId);
    await scheduleRetry(m.retryable||0);
-   if(!m.queued)await setStatus('synced','本机待同步房源与图片均已处理',tabId);
+   if(!m.queued){
+    const after=await getState(),message=captureOutcomeMessage(after.lastResult);
+    await setStatus('synced',m.completed?message+'；另已归档 '+m.completed+' 张图片到 Drive':message,tabId);
+   }
    return {ok:!m.queued,queued:0,mediaQueued:m.queued||0};
   }
   if(!current.session){
@@ -189,20 +198,19 @@ async function flush(tabId){
    await chrome.storage.local.set({
     queue:remaining,
     lastSyncedAt:new Date().toISOString(),
-    lastResult:{platformKey:body.platformKey||item.queueId,status:body.status||'saved',houseId:body.houseId||'',community:item.community||'',title:item.title||'',price:item.price||null,area:item.area||null}
+    lastResult:{platformKey:body.platformKey||item.queueId,status:body.status||'saved',houseId:body.houseId||'',candidateId:body.candidateId||'',community:item.community||'',title:item.title||'',price:item.price||null,area:item.area||null}
    });
    current=await getState();queue=Array.isArray(current.queue)?current.queue:[];
-   const savedStatus=String(body.status||'saved');
-   const captureMessage=savedStatus.startsWith('pending_')
-    ?'已保存到云端，但核心资料仍待补全；请检查页面字段后重新采集'
-    :savedStatus.startsWith('outside_scope')
-     ?'房源资料已采集完整，但小区不在当前监控目录；已转入「监控外房源」'
-     :'同步成功！房源已写入云端';
+   const captureMessage=captureOutcomeMessage(body);
    await setStatus(queue.length?'syncing':'synced',queue.length?'已同步 '+(total-queue.length)+'/'+total+' 条，剩余 '+queue.length+' 条':captureMessage,tabId);
   }
   current=await getState();queue=Array.isArray(current.queue)?current.queue:[];
   const media=queue.length?{queued:(await getState()).mediaQueue?.length||0}:await flushMediaQueue(tabId);
   await scheduleRetry(queue.length+(media.retryable||0));
+  if(!queue.length&&!(media.queued||0)){
+   const after=await getState(),message=captureOutcomeMessage(after.lastResult);
+   await setStatus('synced',media.completed?message+'；另已归档 '+media.completed+' 张图片到 Drive':message,tabId);
+  }
   return {ok:queue.length===0&&!(media.queued||0),queued:queue.length,mediaQueued:media.queued||0};
  }finally{busy=false;}
 }
