@@ -25,6 +25,24 @@ function extractListingFromCurrentPage(){
   const labelled=text.match(/(?:^|\n)\s*(?:小区名称|所在小区|小区)\s*[：:]?\s*\n?\s*([^\n\r]{1,60})/m);
   if(labelled){const value=labelled[1].replace(/\s/g,'');community=communities.find(x=>value.includes(x))||'';}
  }
+ // 我爱我家手机版把当前房源小区放在独立的小区链接和页面埋点中，
+ // 小区不一定属于当前监控目录，因此这里提取真实名称，不在插件侧提前过滤。
+ if(!community&&platform==='我爱我家'){
+  const link=Array.from(document.querySelectorAll('a[href*="/xiaoqu/"]'))
+   .map(a=>String(a.innerText||a.textContent||'').replace(/[\s\u00a0]+/g,' ').trim())
+   .find(label=>/^小区\s*.+/.test(label)&&!/^小区\s*(详情|指数|周边)/.test(label));
+  if(link)community=link.replace(/^小区\s*/,'').trim().slice(0,60);
+  if(!community){
+   for(const input of document.querySelectorAll('input[type="hidden"]')){
+    const raw=String(input.value||input.getAttribute('value')||'');
+    if(!raw||raw.length>6000)continue;
+    try{
+     const data=JSON.parse(raw),name=data?.info?.communityname_pvar||data?.communityname_pvar;
+     if(name){community=String(name).trim().slice(0,60);break;}
+    }catch(_){}
+   }
+  }
+ }
  const meta=(key)=>document.querySelector(`meta[property="${key}"],meta[name="${key}"]`)?.content?.trim()||'';
  let price=null,area=null,rooms='',floor=null,totalFloors=null,floorBand='',orientation='',decoration='',elevator='未知';
  const clean=s=>(s||'').replace(/[\s\u00a0]+/g,' ').trim();
@@ -49,6 +67,8 @@ function extractListingFromCurrentPage(){
  }
  // 极简页面通常只含「挂牌价：56万」而没有固定 CSS 类名；只在价格关键字近邻匹配，拒绝把首付误当售价。
  if(!price){const m=text.slice(0,2800).match(/(?:挂牌价格|挂牌价|房源售价|售价|总价|房屋总价)\s*[：: ]*\s*(\d+(?:\.\d+)?)\s*万/);if(m)price=Number(m[1]);}
+ // 我爱我家手机版部分模板把数值放在「售价」标签之前（如“65万 售价”）。
+ if(!price){const m=text.slice(0,5500).match(/(\d+(?:\.\d+)?)\s*万\s*(?:挂牌价格|挂牌价|房源售价|售价|总价|房屋总价)/);if(m)price=Number(m[1]);}
  const areaText=bySelector(['.houseInfo','.area .mainInfo','.house-info','.content .area','[class*="houseInfo"]'],/\d+(?:\.\d+)?\s*(㎡|平米)/);
  let areaMatch=(areaText||text.slice(0,4000)).match(/(?:建筑面积|面积|建面)[：:\s]*(\d+(?:\.\d+)?)\s*(?:平米|㎡|平方米)/);
  if(!areaMatch)areaMatch=(areaText||'').match(/(\d+(?:\.\d+)?)\s*(?:平米|㎡|平方米)/);
@@ -80,6 +100,7 @@ function extractListingFromCurrentPage(){
    const imageHost=addr.hostname.toLowerCase();
    if(!(/(^|\.)(ljcdn\.com|ke\.com|lianjia\.com|5i5j\.com)$/.test(imageHost)))return;
    if(/(avatar|agent|broker|logo|qrcode|qr_code|map|sprite|icon|captcha)/i.test(addr.pathname))return;
+   if(platform==='我爱我家'&&/(?:^|\/)floorPlan\.(?:jpe?g|png|webp)$/i.test(addr.pathname))return;
    const value=addr.toString().slice(0,1000);
    if(!mediaCandidates.includes(value))mediaCandidates.push(value);
  };
@@ -90,6 +111,14 @@ function extractListingFromCurrentPage(){
    '.carousel','.picture','.houseImg','.frame .container','.photoList',
    '[class*="gallery"]','[class*="swiper"]','[class*="houseImg"]'
  ];
+ // 我爱我家详情页的相册把真实图片 URL 放在 a[href]，img[src] 可能只是无效的相对文件名。
+ // 优先收集相册原图链接，并跳过 floorPlan 户型图，避免把户型图当成列表封面。
+ if(platform==='我爱我家'){
+  try{
+   const links=Array.from(document.querySelectorAll('a[href*="/wateracturalSurvey/"]'));
+   for(const link of links)takeImage(link.getAttribute('href')||link.href||'');
+  }catch(_){}
+ }
  const imgs=new Set();
  for(const selector of galleryContainers){
    try{document.querySelectorAll(selector+' img').forEach(img=>imgs.add(img));}catch(_){}
