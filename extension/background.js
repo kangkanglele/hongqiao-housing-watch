@@ -47,6 +47,13 @@ async function currentTabEpoch(tabId){
  const state=await getState();
  return Number((state.tabEpochs||{})[String(tabId)]||0);
 }
+function cleanPageRecord(record){
+ if(!record)return null;
+ const copy={...record};
+ delete copy._captureTabId;delete copy._captureUrl;delete copy._captureEpoch;
+ delete copy.queueId;delete copy.queuedAt;
+ return copy;
+}
 async function setPageCaptureState(tabId,pageUrl,phase,message,record=null,epoch){
  const key=listingPageIdentity(pageUrl);
  if(!tabId||!key)return false;
@@ -62,7 +69,7 @@ async function setPageCaptureState(tabId,pageUrl,phase,message,record=null,epoch
  const previous=states[String(tabId)];
  const next={
   key,url:tab.url,phase,message:String(message||''),updatedAt:new Date().toISOString(),
-  epoch:currentEpoch,record:record||((previous?.key===key)?previous.record:null)||null
+  epoch:currentEpoch,record:cleanPageRecord(record)||((previous?.key===key)?previous.record:null)||null
  };
  states[String(tabId)]=next;
  await chrome.storage.local.set({pageCaptureStates:states});
@@ -404,8 +411,20 @@ chrome.runtime.onMessage.addListener((message,sender,reply)=>{
  return true;
 });
 chrome.alarms.onAlarm.addListener(alarm=>{if(alarm.name===ALARM)flush()});
-chrome.runtime.onStartup.addListener(()=>flush());
-chrome.runtime.onInstalled.addListener(()=>flush());
+async function resetPageBadges(){
+ const tabs=await chrome.tabs.query({});
+ const state=await getState(),states={...(state.pageCaptureStates||{})},epochs={...(state.tabEpochs||{})};
+ for(const tab of tabs||[]){
+  if(!tab?.id)continue;
+  delete states[String(tab.id)];
+  epochs[String(tab.id)]=Number(epochs[String(tab.id)]||0)+1;
+  try{await chrome.action.setBadgeText({tabId:tab.id,text:''});}catch(_){}
+ }
+ await chrome.storage.local.set({pageCaptureStates:states,tabEpochs:epochs});
+ try{await chrome.action.setBadgeText({text:''});}catch(_){}
+}
+chrome.runtime.onStartup.addListener(async()=>{await resetPageBadges();await flush()});
+chrome.runtime.onInstalled.addListener(async()=>{await resetPageBadges();await flush()});
 chrome.tabs.onUpdated.addListener((tabId,changeInfo)=>{
  if(changeInfo.status==='loading'||changeInfo.url)clearTabCaptureState(tabId);
  else if(changeInfo.status==='complete')refreshTabBadge(tabId);
