@@ -294,6 +294,52 @@ async function attachMedia(data){
  }
 }
 
+
+async function attachMediaBatch(data){
+ const raw=Array.isArray(data.items)?data.items:[];
+ if(!raw.length)return {status:'unchanged',added:0,unchanged:0,version:null};
+ if(raw.length>12)throw Error('单次最多登记12张照片');
+ const items=raw.map(entry=>{
+  const houseId=str(entry?.houseId,90),candidateId=str(entry?.candidateId,90);
+  const isHouse=/^TJ-HQ-\d+$/.test(houseId),isCandidate=/^PENDING-(?:5I5J-|KE-)\d{8,}$/.test(candidateId);
+  const media=entry?.media||{},driveFileId=str(media.driveFileId,140),mimeType=str(media.mimeType,60);
+  if(isHouse===isCandidate||!/^[A-Za-z0-9_-]{10,120}$/.test(driveFileId)||
+   !/^(image\/(jpeg|png|webp)|video\/(mp4|quicktime|webm))$/.test(mimeType))throw Error('媒体记录字段无效');
+  return {houseId,candidateId,isHouse,isCandidate,driveFileId,mimeType,sourceUrl:str(media.sourceUrl,1000),media};
+ });
+ for(let attempt=0;attempt<3;attempt++){
+  const latest=await google('load');
+  if(!latest.state?.houses||!Array.isArray(latest.state.listingCandidates))throw Error('云端数据不存在，拒绝覆盖');
+  let added=0,unchanged=0;
+  const now=new Date().toISOString();
+  for(const item of items){
+   const target=item.isHouse
+    ?latest.state.houses.find(h=>h.id===item.houseId)
+    :latest.state.listingCandidates.find(c=>c.candidateId===item.candidateId);
+   if(!target||target.deletedAt)throw Error('对应房源或待补全线索不存在，媒体尚未关联，请检查');
+   target.media=Array.isArray(target.media)?target.media:[];
+   if(target.media.some(x=>x.driveFileId===item.driveFileId||(item.sourceUrl&&x.sourceUrl===item.sourceUrl))){unchanged++;continue;}
+   target.media.push({
+    driveFileId:item.driveFileId,mimeType:item.mimeType,
+    name:str(item.media.name,160),size:Number(item.media.size)||0,
+    source:str(item.media.source,60)||'手动上传',sourceUrl:item.sourceUrl,
+    previewData:/^data:image\/(?:jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(String(item.media.previewData||''))&&String(item.media.previewData).length<=7000?String(item.media.previewData):'',
+    createdAt:now,
+    driveUrl:'https://drive.google.com/file/d/'+encodeURIComponent(item.driveFileId)+'/view'
+   });
+   added++;
+  }
+  if(!added)return {status:'unchanged',added:0,unchanged,version:latest.version};
+  try{
+   const out=await commitWholeState(latest.state,Number(latest.version||0));
+   return {status:'added',added,unchanged,version:out.version};
+  }catch(e){
+   if(!e.conflict&&!/版本已变化|版本冲突/.test(e.message))throw e;
+   if(attempt===2)throw e;
+  }
+ }
+}
+
 export default async function handler(request){
  const origin=request.headers.get('origin')||'';if(!validOrigin(origin))return response({ok:false,error:'未允许的调用来源'},403,'https://hongqiao-housing-watch.netlify.app');
  if(request.method==='OPTIONS'){const h=response({},200,origin).headers;return new Response(null,{status:204,headers:h})}
@@ -320,6 +366,9 @@ export default async function handler(request){
   }
   // H5 edits use the same atomic Apps Script snapshotCommit API as the Chrome extension.
   // This replaces hundreds of 380-character GET chunks with one authenticated POST.
+  if(action==='mediaAttachBatch'){
+   const result=await attachMediaBatch(data);return response({ok:true,...result},200,origin);
+  }
   if(action==='mediaAttach'){
    const result=await attachMedia(data);return response({ok:true,...result},200,origin);
   }
