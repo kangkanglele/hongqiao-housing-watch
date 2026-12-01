@@ -271,12 +271,12 @@ async function ingest(record){
  */
 async function attachMedia(data){
  const houseId=str(data.houseId,90),candidateId=str(data.candidateId,90);
- const isHouse=/^TJ-HQ-\\d+$/.test(houseId);
- const isCandidate=/^PENDING-(?:5I5J-|KE-)\\d{8,}$/.test(candidateId);
+ const isHouse=/^TJ-HQ-\d+$/.test(houseId);
+ const isCandidate=/^PENDING-(?:5I5J-|KE-)\d{8,}$/.test(candidateId);
  const item=data.media||{};
  const driveFileId=str(item.driveFileId,140),mimeType=str(item.mimeType,60),sourceUrl=str(item.sourceUrl,1000);
  if(isHouse===isCandidate||!/^[A-Za-z0-9_-]{10,120}$/.test(driveFileId)||
-   !/^(image\\/(jpeg|png|webp)|video\\/(mp4|quicktime|webm))$/.test(mimeType))throw Error('媒体记录字段无效');
+   !/^(image\/(jpeg|png|webp)|video\/(mp4|quicktime|webm))$/.test(mimeType))throw Error('媒体记录字段无效');
  for(let attempt=0;attempt<3;attempt++){
   const latest=await google('load');
   if(!latest.state?.houses)throw Error('云端数据不存在，拒绝覆盖');
@@ -286,7 +286,7 @@ async function attachMedia(data){
   if(target.media.some(x=>x.driveFileId===driveFileId||(sourceUrl&&x.sourceUrl===sourceUrl)))return {status:'unchanged',houseId:isHouse?houseId:'',candidateId:isCandidate?candidateId:'',version:latest.version};
   const media={driveFileId,mimeType,name:str(item.name,160),size:Number(item.size)||0,
     source:str(item.source,60)||'手动上传',sourceUrl,
-    previewData:/^data:image\\/(?:jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(String(item.previewData||''))&&String(item.previewData).length<=7000?String(item.previewData):'',
+    previewData:/^data:image\/(?:jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(String(item.previewData||''))&&String(item.previewData).length<=7000?String(item.previewData):'',
     createdAt:new Date().toISOString(),
     driveUrl:'https://drive.google.com/file/d/'+encodeURIComponent(driveFileId)+'/view'};
   target.media.push(media);
