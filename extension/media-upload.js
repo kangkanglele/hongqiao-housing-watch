@@ -62,7 +62,7 @@ self.HQMediaExtension=(()=>{
   const previewData=await preview(blob);
   const start=await post(session,'mediaStart',{name,mimeType:mime,size:blob.size,listingKey:item.listingKey});
   const chunkSize=Math.min(CHUNK,Math.max(262144,Number(start.chunkSize)||CHUNK));
-  let offset=0;
+  let offset=0,finishedFile=null;
   while(offset<blob.size){
    const length=Math.min(chunkSize,blob.size-offset);
    const data=await base64(blob.slice(offset,offset+length));
@@ -73,9 +73,10 @@ self.HQMediaExtension=(()=>{
    }
    if(!Number.isSafeInteger(part.next)||part.next<=offset)throw Error('图片上传未被 Drive 确认');
    offset=part.next;
+   if(part.finished&&part.file?.driveFileId)finishedFile=part.file;
    onProgress?.(Math.round(offset/blob.size*100));
   }
-  const finish=await post(session,'mediaFinish',{uploadId:start.uploadId});
+  const finish=finishedFile?{file:finishedFile}:await post(session,'mediaFinish',{uploadId:start.uploadId});
   if(!finish.file?.driveFileId)throw Error('Drive 尚未返回图片文件编号');
   return {...finish.file,source:'网站照片',sourceUrl:downloaded.url,previewData};
  }
