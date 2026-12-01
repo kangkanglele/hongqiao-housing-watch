@@ -119,9 +119,9 @@ run('site/media-client.js',context);
     return {ok:true,status:200,headers:{get:()=> 'image/jpeg'},blob:async()=>largeImage};
    }
    const payload=JSON.parse(options.body);extensionParts.push(payload);
-   if(payload.action==='mediaPart'&&extensionFirstPartFailure){extensionFirstPartFailure=false;throw Error('simulated lost extension response');}
+   if(payload.action==='mediaPart'&&payload.uploadId==='extension-large-image'&&extensionFirstPartFailure){extensionFirstPartFailure=false;throw Error('simulated lost extension response');}
    let result={ok:true};
-   if(payload.action==='mediaStart')result={ok:true,uploadId:'extension-large-image',chunkSize:512*1024};
+   if(payload.action==='mediaStart')result={ok:true,uploadId:payload.name.includes('819644244')?'legacy-image-upload':'extension-large-image',chunkSize:512*1024};
    if(payload.action==='mediaPart')result={ok:true,next:payload.offset+Buffer.from(payload.base64,'base64').length};
    if(payload.action==='mediaFinish')result={ok:true,file:{driveFileId:'large-image-drive-id',name:'listing-12345678-1.jpg',mimeType:'image/jpeg',size:largeImage.size}};
    return {ok:true,status:200,json:async()=>result};
@@ -143,7 +143,8 @@ run('site/media-client.js',context);
  );
  assert.equal(archived.driveFileId,'large-image-drive-id');
  assert.equal(archived.size,8*1024*1024+1);
- assert.equal(extensionParts.filter(x=>x.action==='mediaPart').length,18,'large listing image should retry one transient failure and still upload 17 chunks');
+ assert.equal(extensionParts.filter(x=>x.action==='mediaPart'&&x.uploadId==='legacy-image-upload').length,1,'legacy 5i5j image should upload in one chunk after the HTTPS fallback');
+ assert.equal(extensionParts.filter(x=>x.action==='mediaPart'&&x.uploadId==='extension-large-image').length,18,'large listing image should retry one transient failure and still upload 17 chunks');
  assert.ok(!read('extension/media-upload.js').includes('8MB'));
  const attachStart=extensionParts.length;
  await extensionContext.self.HQMediaExtension.attach(
