@@ -118,6 +118,22 @@ function mergeRecord(state,input){
   ])addMissing(found,k,v);
   if((!found.elevator||found.elevator==='未知')&&['有','无'].includes(input.elevator)){found.elevator=input.elevator;mutation=true;}
   addImages(found);
+  // If an earlier capture archived photos while this listing was still a candidate,
+  // preserve both the source URLs and Drive previews when it is matched to a house.
+  if(candidate){
+   const candidateImages=Array.isArray(candidate.sourceImages)?candidate.sourceImages:[];
+   const oldFoundImages=Array.isArray(found.sourceImages)?found.sourceImages:[];
+   const mergedImages=[...new Set([...oldFoundImages,...candidateImages])].slice(0,25);
+   if(mergedImages.length!==oldFoundImages.length){found.sourceImages=mergedImages;mutation=true;}
+   const candidateMedia=Array.isArray(candidate.media)?candidate.media:[];
+   found.media=Array.isArray(found.media)?found.media:[];
+   const mediaKeys=new Set(found.media.flatMap(m=>[m.driveFileId?'id:'+m.driveFileId:'',m.sourceUrl?'url:'+m.sourceUrl:'']).filter(Boolean));
+   for(const media of candidateMedia){
+    const keys=[media.driveFileId?'id:'+media.driveFileId:'',media.sourceUrl?'url:'+media.sourceUrl:''].filter(Boolean);
+    if(keys.some(key=>mediaKeys.has(key)))continue;
+    found.media.push(media);keys.forEach(key=>mediaKeys.add(key));mutation=true;
+   }
+  }
   if(hasVisitChoice&&found.visitStatus!==visitStatus){
    const previous=['未看','看房','看过'].includes(found.visitStatus)?found.visitStatus:'未看';
    found.visitStatus=visitStatus;
@@ -163,6 +179,7 @@ function mergeRecord(state,input){
    sources:[src],
    events:[...(Array.isArray(candidate?.events)?candidate.events:[]),{id:'CAP-'+Date.now().toString(36),date:stamp,kind:'manual',title:candidate?'待补全房源自动建档':'首次采集',desc:candidate?'Chrome 插件补齐页面信息，并沿用已确认的小区归属':'Chrome 插件一键同步官方房源详情页'}],
    sourceImages:[...new Set([...(Array.isArray(candidate?.sourceImages)?candidate.sourceImages:[]),...images])].slice(0,25),
+   media:Array.isArray(candidate?.media)?candidate.media:[],
    visitStatus:chosenVisit,
    visitStatusChangedAt:hasVisitChoice?stamp:(candidate?.visitStatusChangedAt||stamp)
   };
@@ -253,26 +270,27 @@ async function ingest(record){
  * Existing houses are never deleted; photo/gallery updates are additive.
  */
 async function attachMedia(data){
- const houseId=str(data.houseId,90);
+ const houseId=str(data.houseId,90),candidateId=str(data.candidateId,90);
+ const isHouse=/^TJ-HQ-\\d+$/.test(houseId);
+ const isCandidate=/^PENDING-(?:5I5J-|KE-)\\d{8,}$/.test(candidateId);
  const item=data.media||{};
  const driveFileId=str(item.driveFileId,140),mimeType=str(item.mimeType,60),sourceUrl=str(item.sourceUrl,1000);
- if(!/^TJ-HQ-\d+$/.test(houseId)||!/^[A-Za-z0-9_-]{10,120}$/.test(driveFileId)||
-   !/^(image\/(jpeg|png|webp)|video\/(mp4|quicktime|webm))$/.test(mimeType))throw Error('媒体记录字段无效');
+ if(isHouse===isCandidate||!/^[A-Za-z0-9_-]{10,120}$/.test(driveFileId)||
+   !/^(image\\/(jpeg|png|webp)|video\\/(mp4|quicktime|webm))$/.test(mimeType))throw Error('媒体记录字段无效');
  for(let attempt=0;attempt<3;attempt++){
   const latest=await google('load');
   if(!latest.state?.houses)throw Error('云端数据不存在，拒绝覆盖');
-  const house=latest.state.houses.find(h=>h.id===houseId);
-  if(!house||house.deletedAt)throw Error('房源不存在或已归档，媒体尚未关联，请检查');
-  house.media=Array.isArray(house.media)?house.media:[];
-  if(house.media.some(x=>x.driveFileId===driveFileId||
-     (sourceUrl&&x.sourceUrl===sourceUrl)))return {status:'unchanged',houseId,version:latest.version};
+  const target=isHouse?latest.state.houses.find(h=>h.id===houseId):latest.state.listingCandidates.find(c=>c.candidateId===candidateId);
+  if(!target||target.deletedAt)throw Error('对应房源或待补全线索不存在，媒体尚未关联，请检查');
+  target.media=Array.isArray(target.media)?target.media:[];
+  if(target.media.some(x=>x.driveFileId===driveFileId||(sourceUrl&&x.sourceUrl===sourceUrl)))return {status:'unchanged',houseId:isHouse?houseId:'',candidateId:isCandidate?candidateId:'',version:latest.version};
   const media={driveFileId,mimeType,name:str(item.name,160),size:Number(item.size)||0,
     source:str(item.source,60)||'手动上传',sourceUrl,
-    previewData:/^data:image\/(?:jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(String(item.previewData||''))&&String(item.previewData).length<=7000?String(item.previewData):'',
+    previewData:/^data:image\\/(?:jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(String(item.previewData||''))&&String(item.previewData).length<=7000?String(item.previewData):'',
     createdAt:new Date().toISOString(),
     driveUrl:'https://drive.google.com/file/d/'+encodeURIComponent(driveFileId)+'/view'};
-  house.media.push(media);
-  try{const out=await commitWholeState(latest.state,Number(latest.version||0));return {status:'added',houseId,version:out.version,media}}
+  target.media.push(media);
+  try{const out=await commitWholeState(latest.state,Number(latest.version||0));return {status:'added',houseId:isHouse?houseId:'',candidateId:isCandidate?candidateId:'',version:out.version,media}}
   catch(e){if(!e.conflict&&!/版本已变化|版本冲突/.test(e.message))throw e;if(attempt===2)throw e;}
  }
 }
