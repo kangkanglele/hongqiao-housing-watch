@@ -706,3 +706,15 @@ body{padding-bottom:calc(100px + env(safe-area-inset-bottom,0px))!important}
 /* 2026-11-30: keep Chrome upload progress aligned to the header's right edge. */
 .bh-topbar-right#topbarUploadSlot{justify-content:flex-end!important}
 #hqUploadDock{width:100%!important;max-width:100%!important;justify-content:flex-end!important}
+
+/* Confirmed sold-property sample analysis */
+.market-sold-distributions{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin-top:14px}
+.market-sold-distribution{display:grid;align-content:start;gap:9px;padding:14px;border:1px solid #ececec;border-radius:12px;background:#fff;min-width:0}
+.market-sold-distribution>b{font-size:12px;color:#555;font-weight:700;margin-bottom:2px}
+.market-sold-distribution>span{display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:12px;color:#777}
+.market-sold-distribution>span i{font-style:normal;min-width:0;overflow-wrap:anywhere}
+.market-sold-distribution>span strong{flex:none;color:#333;font-size:12px}
+.market-sold-distribution>small{color:#999;font-size:11px}
+.market-sold-table{margin-top:12px;overflow-x:auto}
+.market-sold-table .main-table{min-width:980px}
+@media(max-width:720px){.market-sold-distributions{grid-template-columns:1fr}.market-sold-distribution{padding:12px}.market-sold-table .main-table{min-width:900px}}
