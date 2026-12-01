@@ -47,7 +47,6 @@ async function googlePost(action,params={}) {
  if(!value?.ok){const e=Error(str(value?.error||'Google 写入失败',300));if(value?.conflict)e.conflict=true;throw e}
  return value;
 }
-const VALID_NAMES=['水木天成翠杨园','水木天成依湖园','水木天成逸树园','水木天成望汀园','水木天成阁林园','水木天成碧杉园','水木天成闻涛园','水木天成临湾园','民畅园','河怡花园','燕宇新城','龙禧园','西河名邸','金筑家园','子牙南里','礼貌楼','礼貌东里'];
 function mergeRecord(state,input){
  const id=identity(input);
  if(input.platform&&input.platform!==id.channel)throw Error('渠道与房源链接域名不一致');
