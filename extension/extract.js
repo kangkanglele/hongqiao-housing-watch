@@ -183,8 +183,6 @@ function extractListingFromCurrentPage(){
    for(const entry of resources){
     const resourceUrl=String(entry.name||'');
     if(!/(?:^|\/)pc0_[^/?#\s"'!]+(?:\.(?:jpe?g|png|webp|avif))?/i.test(resourceUrl))continue;
-    const resourceName=(resourceUrl.match(/(?:^|\/)(pc0_[^/?#\s"'!]+(?:\.(?:jpe?g|png|webp|avif))?)/i)||[])[1]?.toLowerCase()||'';
-    if(heroNames.size&&!heroNames.has(resourceName))continue;
     takeImage(resourceUrl,{allowPageHost:true});
    }
   }catch(_){}
