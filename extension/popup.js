@@ -1,9 +1,12 @@
 'use strict';
 const $=selector=>document.querySelector(selector);
+let captureInFlight=false,refreshSequence=0;
 function render(state){
  const pageIsListing=state.pageIsListing===true,page=state.pageCapture||null;
- const phase=page?.phase||'idle';
- const working=phase==='extracting'||phase==='syncing';
+ const pagePhase=page?.phase||'idle';
+ const phase=captureInFlight&&!['error','synced'].includes(pagePhase)
+  ?pagePhase==='syncing'?'syncing':'extracting':pagePhase;
+ const working=captureInFlight||phase==='extracting'||phase==='syncing';
  let symbol='';
  if(pageIsListing){
   if(working)symbol='...';
@@ -13,11 +16,14 @@ function render(state){
  $('#statusCard').dataset.phase=phase;
  $('#statusIcon').textContent=symbol;
  $('#statusIcon').hidden=!symbol;
+ $('#statusIcon').dataset.working=String(working);
  $('#statusTitle').textContent=!pageIsListing?'等待房源详情页':
   phase==='synced'?'采集成功':phase==='error'?'采集失败':
-  working?'正在采集':'尚未开始采集';
- $('#statusMessage').textContent=page?.message||
-  (pageIsListing?'当前房源尚未采集，点击「采集并加入房源」开始':'请先打开贝壳、链家或我爱我家的单套房源详情页');
+  phase==='extracting'?'正在识别房源':phase==='syncing'?'正在同步房源':'尚未开始采集';
+ $('#statusMessage').textContent=captureInFlight&&pagePhase==='idle'
+  ?'已收到点击，正在读取当前房源页面…'
+  :page?.message||
+   (pageIsListing?'当前房源尚未采集，点击「采集并加入房源」开始':'请先打开贝壳、链家或我爱我家的单套房源详情页');
  $('#connection').textContent=state.authed?'云端已连接':'未连接';
  const record=page?.record;
  if(pageIsListing&&record){
@@ -26,7 +32,11 @@ function render(state){
   $('#listingMeta').textContent=[record.platform,record.community,record.area?record.area+'㎡':'',record.price?record.price+'万':''].filter(Boolean).join(' · ');
   $('#listingLink').href=/^https:\/\//.test(record.url||'')?record.url:'#';
  }else $('#listing').hidden=true;
- $('#recapture').disabled=!pageIsListing||working;
+ const button=$('#recapture');
+ button.disabled=!pageIsListing||working;
+ button.textContent=working?(phase==='syncing'?'正在同步…':'正在识别…'):'采集并加入房源';
+ button.dataset.busy=String(working);
+ button.setAttribute('aria-busy',String(working));
  $('#auth').hidden=!!state.authed;
  $('#queueCount').textContent=(state.queued||0)+' 条房源、'+(state.mediaQueued||0)+' 张图片待同步';
  $('#lastSynced').textContent=state.lastSyncedAt?'上次成功：'+new Date(state.lastSyncedAt).toLocaleString('zh-CN'):'尚未同步';
@@ -34,8 +44,13 @@ function render(state){
  $('#retry').style.opacity=(state.queued||state.mediaQueued)?1:.5;
 }
 async function refresh(){
- try{const state=await chrome.runtime.sendMessage({type:'STATUS'});render(state||{});}
- catch(error){$('#statusMessage').textContent=error.message||String(error);}
+ const sequence=++refreshSequence;
+ try{
+  const state=await chrome.runtime.sendMessage({type:'STATUS'});
+  if(sequence===refreshSequence)render(state||{});
+ }catch(error){
+  if(sequence===refreshSequence)$('#statusMessage').textContent=error.message||String(error);
+ }
 }
 let visitStatusExplicit=false;
 async function init(){
@@ -61,15 +76,43 @@ $('#imageCount').addEventListener('change',async e=>{
 });
 $('#visitStatus').addEventListener('change',()=>{visitStatusExplicit=true;});
 $('#recapture').addEventListener('click',async()=>{
- const button=$('#recapture');button.disabled=true;
- $('#statusMessage').textContent='正在采集房源数据与看房属性…';
+ if(captureInFlight)return;
+ captureInFlight=true;
+ const button=$('#recapture');
+ button.disabled=true;
+ button.textContent='正在识别…';
+ button.dataset.busy='true';
+ button.setAttribute('aria-busy','true');
+ $('#statusCard').dataset.phase='extracting';
+ $('#statusIcon').hidden=false;
+ $('#statusIcon').textContent='...';
+ $('#statusIcon').dataset.working='true';
+ $('#statusTitle').textContent='正在识别房源';
+ $('#statusMessage').textContent='已收到点击，正在读取当前房源页面…';
+ let requestError='';
  try{
   const result=await chrome.runtime.sendMessage({type:'CAPTURE_ACTIVE',visitStatus:$('#visitStatus').value,visitStatusExplicit});
   if(!result?.ok)throw Error(result?.error||'采集失败');
+  if(result.busy)$('#statusMessage').textContent='已有采集任务正在进行，请稍候…';
   visitStatusExplicit=false;
- }catch(error){$('#statusMessage').textContent=error.message||String(error);}
- finally{button.disabled=false;}
- await refresh();
+ }catch(error){
+  requestError=error.message||String(error);
+ }finally{
+  captureInFlight=false;
+  await refresh();
+  if(requestError){
+   $('#statusCard').dataset.phase='error';
+   $('#statusIcon').hidden=false;
+   $('#statusIcon').textContent='×';
+   $('#statusIcon').dataset.working='false';
+   $('#statusTitle').textContent='采集失败';
+   $('#statusMessage').textContent=requestError;
+   button.disabled=false;
+   button.dataset.busy='false';
+   button.setAttribute('aria-busy','false');
+   button.textContent='重新采集';
+  }
+ }
 });
 $('#retry').addEventListener('click',async()=>{
  $('#statusMessage').textContent='正在重试本机待同步队列…';
