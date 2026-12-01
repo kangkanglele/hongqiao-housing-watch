@@ -385,7 +385,7 @@ async function flush(tabId,manual=false){
     const after=await getState(),message=captureOutcomeMessage(after.lastResult);
     await setStatus('synced',m.completed?message+'；另已归档 '+m.completed+' 张图片到 Drive':message,tabId);
    }
-   return {ok:!m.queued,queued:0,mediaQueued:m.queued||0};
+   return {ok:!m.queued,queued:0,mediaQueued:m.queued||0,completed:m.completed||0,retryable:m.retryable||0};
   }
   if(!current.session){
    for(const item of queue){
