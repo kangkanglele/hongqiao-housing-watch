@@ -142,7 +142,7 @@ async function send(type,rest={}){return new Promise(resolve=>chrome.runtime.onM
 
  const manifest=JSON.parse(fs.readFileSync(path.resolve(__dirname,'../extension/manifest.json'),'utf8'));
  assert.equal(manifest.action.default_popup,'popup.html','toolbar click must open a visible popup');
- assert.equal(manifest.version,'0.9.4');
+ assert.equal(manifest.version,'0.9.5');
  assert.equal(manifest.action.default_icon['16'],'icons/icon16.png');
  for(const size of [16,32,48,128]){
   const icon=fs.readFileSync(path.resolve(__dirname,'../extension/icons/icon'+size+'.png'));
