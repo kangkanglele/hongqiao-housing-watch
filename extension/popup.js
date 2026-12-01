@@ -1,31 +1,32 @@
 'use strict';
 const $=selector=>document.querySelector(selector);
-const labels={
- extracting:['正在读取房源','正在识别当前打开的贝壳／链家／我爱我家详情页','◌'],
- queued:['已保存在本机','房源已进入本地队列，正在准备上传','✓'],
- syncing:['正在同步云端','云端正在核验并保存这条房源','↥'],
- synced:['同步完成','云端已确认保存；本地队列已清空','✓'],
- auth_required:['等待 PIN 授权','记录已安全保存在本机，连接后自动上传','🔐'],
- offline:['网络暂不可用','数据没有丢失，网络恢复后会自动重试','↻'],
- error:['本次操作未完成','记录仍保留在本机队列，可查看错误并重试','!'],
- idle:['准备就绪','选择看房属性后，点击“采集并加入房源”','⌂']
-};
 function render(state){
- const phase=state.phase||'idle',meta=labels[phase]||labels.idle;
+ const pageIsListing=state.pageIsListing===true,page=state.pageCapture||null;
+ const phase=page?.phase||'idle';
+ const working=phase==='extracting'||phase==='syncing';
+ let symbol='';
+ if(pageIsListing){
+  if(working)symbol='...';
+  else if(phase==='synced')symbol='✓';
+  else if(phase==='error')symbol='×';
+ }
  $('#statusCard').dataset.phase=phase;
- $('#statusTitle').textContent=meta[0];
- $('#statusMessage').textContent=state.status||meta[1];
- $('#statusIcon').innerHTML=phase==='extracting'||phase==='syncing'?'<span class="spinner"></span>':meta[2];
+ $('#statusIcon').textContent=symbol;
+ $('#statusIcon').hidden=!symbol;
+ $('#statusTitle').textContent=!pageIsListing?'等待房源详情页':
+  phase==='synced'?'采集成功':phase==='error'?'采集失败':
+  working?'正在采集':'尚未开始采集';
+ $('#statusMessage').textContent=page?.message||
+  (pageIsListing?'当前房源尚未采集，点击「采集并加入房源」开始':'请先打开贝壳、链家或我爱我家的单套房源详情页');
  $('#connection').textContent=state.authed?'云端已连接':'未连接';
- $('#connection').style.background=state.authed?'#e7f4ee':'#fff4df';
- $('#connection').style.color=state.authed?'#24735c':'#986d21';
- const record=state.lastCapture;
- if(record){
+ const record=page?.record;
+ if(pageIsListing&&record){
   $('#listing').hidden=false;
   $('#listingTitle').textContent=record.title||record.community||'已识别房源';
   $('#listingMeta').textContent=[record.platform,record.community,record.area?record.area+'㎡':'',record.price?record.price+'万':''].filter(Boolean).join(' · ');
   $('#listingLink').href=/^https:\/\//.test(record.url||'')?record.url:'#';
  }else $('#listing').hidden=true;
+ $('#recapture').disabled=!pageIsListing||working;
  $('#auth').hidden=!!state.authed;
  $('#queueCount').textContent=(state.queued||0)+' 条房源、'+(state.mediaQueued||0)+' 张图片待同步';
  $('#lastSynced').textContent=state.lastSyncedAt?'上次成功：'+new Date(state.lastSyncedAt).toLocaleString('zh-CN'):'尚未同步';
