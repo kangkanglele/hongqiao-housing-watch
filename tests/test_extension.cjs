@@ -84,6 +84,13 @@ async function send(type,rest={}){return new Promise(resolve=>chrome.runtime.onM
  assert.equal(data.lastResult.status,'pending_updated','a persisted pending-candidate update should still clear the local upload queue');
  assert.equal(alarms.size,0);
  assert.ok(apiCalls.some(x=>x.action==='capture'&&x.record.visitStatus==='看房'&&x.record.visitStatusExplicit));
+
+ assert.ok(data.syncStatus.includes('待补全'),'a successful cloud write that remains incomplete must not be reported as fully completed');
+ nextCaptureStatus='outside_scope_updated';
+ await send('CAPTURE_ACTIVE');
+ await sleep(20);
+ assert.equal((data.queue||[]).length,0);
+ assert.ok(data.syncStatus.includes('监控外房源'),'a complete listing outside the watchlist must be reported separately');
  
  const manifest=JSON.parse(fs.readFileSync(path.resolve(__dirname,'../extension/manifest.json'),'utf8'));
  assert.equal(manifest.action.default_popup,'popup.html','toolbar click must open a visible popup');
