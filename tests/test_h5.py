@@ -37,7 +37,10 @@ def basic_route(route):
                  ], 'benchmarks': [],
                 'scopes': [{'id': 'S1', 'name': '水木天成翠杨园', 'group': '水木天成', 'env': 'B', 'priority': '核心内圈'}],
                 'quarantine': [], 'marketScans': [{'id': 'test', 'date': '2026-11-19', 'community': '民畅园'}],
-                'saleLeads': [], 'listingCandidates': [{'candidateId':'PENDING-TEST-1','platform':'贝壳','platformListingId':'11111111111','originalUrl':'https://m.ke.com/tj/ershoufang/11111111111.html','community':'水木天成翠杨园','price':56,'area':70}], 'linkLedger': [], 'visitSessions': []
+                'saleLeads': [], 'listingCandidates': [
+                    {'candidateId':'PENDING-TEST-1','platform':'贝壳','platformListingId':'11111111111','originalUrl':'https://m.ke.com/tj/ershoufang/11111111111.html','community':'水木天成翠杨园','price':56,'area':70},
+                    {'candidateId':'OUTSIDE-TEST-1','platform':'我爱我家','platformListingId':'819741515','originalUrl':'https://m.5i5j.com/tj/ershoufang/819741515.html','community':'涟源里','title':'急卖，南北通透大两居室','price':65,'area':71.32,'rooms':'2室1厅','candidateStatus':'outside_scope','sourceImages':['https://3dvr-cdn.5i5j.com/wateracturalSurvey/1755520460186.jpg']}
+                 ], 'linkLedger': [], 'visitSessions': []
             }}
         elif data.get('action') == 'ping':
             answer = {'ok': True, 'version': 8}
@@ -136,16 +139,21 @@ with sync_playwright() as pw:
     page.wait_for_timeout(300)
     root_text = page.locator('#root').inner_text()
     assert page.locator('.bh-overview-head h1').inner_text() == '房源概览', f'new dynamic overview missing; errors={errors}; root={root_text[:500]}'
-    assert page.locator('.bh-metric').count() == 4, 'four independent overview metrics expected'
+    assert page.locator('.bh-metric').count() == 5, 'overview metrics must separate incomplete and out-of-scope candidates'
     assert page.locator('#nav [data-tab="config"]').count() == 0, 'page configuration must not appear in navigation'
-    page.wait_for_function("document.querySelectorAll('.bh-metric-value').length === 4 && document.querySelector('.bh-metric-value').textContent.includes('2')", timeout=6000)
-    assert [x.replace('套','').replace('条','').strip() for x in page.locator('.bh-metric-value').all_inner_texts()] == ['2','0','1','1'], 'total, visit-pending, focus and unverified-link counts must remain separate'
+    page.wait_for_function("document.querySelectorAll('.bh-metric-value').length === 5 && document.querySelector('.bh-metric-value').textContent.includes('2')", timeout=6000)
+    assert [x.replace('套','').replace('条','').strip() for x in page.locator('.bh-metric-value').all_inner_texts()] == ['2','0','1','1','1'], 'total, visit-pending, focus, incomplete and out-of-scope counts must remain separate'
     assert page.locator('.bh-sync-line').count() == 0, 'redundant homepage refresh strip removed'
     assert page.locator('.bh-pending-details').count() == 0, 'old pending-link strip should be removed'
     page.locator('[data-ui="pendingLinks"]').click()
     assert page.locator('.hq-pending-modal-list .quarantine-item').count() == 1
     assert page.locator('.hq-pending-modal-list [data-ui="goSettings"]').count() == 1, 'locked candidate action must offer PIN unlock instead of a blocked edit'
     assert page.locator('.hq-pending-modal-list a[href*="11111111111"]').count() == 1
+    page.locator('#overlay button[data-close]').click()
+    page.locator('[data-ui="outOfScopeLinks"]').click()
+    assert '监控外房源 · 1 条' in page.locator('#overlay').inner_text()
+    assert page.locator('.hq-candidate-thumb img').get_attribute('src') == 'https://3dvr-cdn.5i5j.com/wateracturalSurvey/1755520460186.jpg'
+    assert '涟源里' in page.locator('#overlay').inner_text()
     page.locator('#overlay button[data-close]').click()
     assert page.locator('.bh-filter-accordion .filters').is_visible(), 'filters visible by default'
     assert page.locator('.bh-filter-accordion .chip').count() == 9, 'focus, pending visit and visited are separate filters'
