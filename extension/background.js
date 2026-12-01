@@ -6,17 +6,31 @@ let busy=false,mediaBusy=false;
 const capturingTabs=new Set();
 const queueKey=item=>String(item.platform||'')+':'+String(item.platformId||'');
 
-async function getState(){
- return chrome.storage.local.get(['queue','mediaQueue','mediaDone','imageCount','session','syncStatus','syncPhase','lastSyncedAt','lastCapture','lastResult','activeTabId']);
-}
-async function reportBadge(tabId,phase,queueLength){
- const text=phase==='extracting'||phase==='syncing'?'…':phase==='error'?'!':phase==='synced'?'✓':queueLength?String(Math.min(queueLength,99)):'';
- const color=phase==='error'?'#c94a41':phase==='synced'?'#167a63':'#b0741b';
+function listingPageIdentity(rawUrl){
  try{
-  const target=tabId?{tabId}:{};
-  await chrome.action.setBadgeText({...target,text});
-  await chrome.action.setBadgeBackgroundColor({...target,color});
-  await chrome.action.setTitle({...target,title:phase==='synced'?'房源已同步到云端':queueLength?'待同步 '+queueLength+' 条房源':'红桥房源采集助手'});
+  const url=new URL(String(rawUrl||''));
+  const host=url.hostname.toLowerCase();
+  const platform=host==='ke.com'||host.endsWith('.ke.com')?'贝壳':
+   host==='lianjia.com'||host.endsWith('.lianjia.com')?'链家':
+   host==='5i5j.com'||host.endsWith('.5i5j.com')?'我爱我家':'';
+  const match=url.pathname.match(/^\/(?:[a-z]{2}\/)?ershoufang\/(\d{8,})(?:\.html)?$/i);
+  return platform&&match?platform+':'+match[1]:'';
+ }catch(_){return '';}
+}
+async function getState(){
+ return chrome.storage.local.get(['queue','mediaQueue','mediaDone','imageCount','session','syncStatus','syncPhase','lastSyncedAt','lastCapture','lastResult','activeTabId','pageCaptureStates','tabEpochs']);
+}
+async function reportBadge(tabId,url,pageState){
+ if(!tabId)return;
+ const key=listingPageIdentity(url);
+ const state=key&&pageState?.key===key?pageState:null;
+ const text=!state?'':state.phase==='extracting'||state.phase==='syncing'?'...':state.phase==='synced'?'✓':state.phase==='error'?'×':'';
+ const color=state?.phase==='error'?'#B42318':state?.phase==='synced'?'#171717':'#666666';
+ const title=text==='✓'?'当前房源采集成功':text==='×'?'当前房源采集失败':text==='...'?'正在采集当前房源':'红桥房源采集助手';
+ try{
+  await chrome.action.setBadgeText({tabId,text});
+  await chrome.action.setBadgeBackgroundColor({tabId,color});
+  await chrome.action.setTitle({tabId,title});
  }catch(_){}
 }
 async function notifyTab(tabId,payload){
@@ -29,14 +43,74 @@ async function notifyTab(tabId,payload){
   }catch(__){}
  }
 }
+async function currentTabEpoch(tabId){
+ const state=await getState();
+ return Number((state.tabEpochs||{})[String(tabId)]||0);
+}
+async function setPageCaptureState(tabId,pageUrl,phase,message,record=null,epoch){
+ const key=listingPageIdentity(pageUrl);
+ if(!tabId||!key)return false;
+ const state=await getState();
+ const epochs=state.tabEpochs||{};
+ const currentEpoch=Number(epochs[String(tabId)]||0);
+ const expectedEpoch=epoch===undefined?currentEpoch:Number(epoch);
+ if(expectedEpoch!==currentEpoch)return false;
+ let tab;
+ try{tab=await chrome.tabs.get(tabId);}catch(_){return false;}
+ if(listingPageIdentity(tab.url)!==key)return false;
+ const states=state.pageCaptureStates||{};
+ const previous=states[String(tabId)];
+ const next={
+  key,url:tab.url,phase,message:String(message||''),updatedAt:new Date().toISOString(),
+  epoch:currentEpoch,record:record||((previous?.key===key)?previous.record:null)||null
+ };
+ states[String(tabId)]=next;
+ await chrome.storage.local.set({pageCaptureStates:states});
+ await reportBadge(tabId,tab.url,next);
+ await notifyTab(tabId,{phase,message:next.message,record:next.record});
+ return true;
+}
+async function clearTabCaptureState(tabId){
+ const state=await getState();
+ const states={...(state.pageCaptureStates||{})};
+ const epochs={...(state.tabEpochs||{})};
+ delete states[String(tabId)];
+ epochs[String(tabId)]=Number(epochs[String(tabId)]||0)+1;
+ await chrome.storage.local.set({pageCaptureStates:states,tabEpochs:epochs});
+ try{
+  await chrome.action.setBadgeText({tabId,text:''});
+  await chrome.action.setTitle({tabId,title:'红桥房源采集助手'});
+ }catch(_){}
+}
+async function refreshTabBadge(tabId){
+ try{
+  const tab=await chrome.tabs.get(tabId);
+  const state=await getState();
+  const pageState=(state.pageCaptureStates||{})[String(tabId)];
+  const epoch=Number((state.tabEpochs||{})[String(tabId)]||0);
+  if(!listingPageIdentity(tab.url)||pageState?.epoch!==epoch||pageState?.key!==listingPageIdentity(tab.url)){
+   await reportBadge(tabId,tab.url,null);
+   return;
+  }
+  await reportBadge(tabId,tab.url,pageState);
+ }catch(_){
+  try{await chrome.action.setBadgeText({tabId,text:''});}catch(__){}
+ }
+}
+async function activePageStatus(){
+ const [tab]=await chrome.tabs.query({active:true,currentWindow:true});
+ const key=listingPageIdentity(tab?.url);
+ if(!tab?.id||!key)return {pageIsListing:false,pageCapture:null};
+ const state=await getState();
+ const pageState=(state.pageCaptureStates||{})[String(tab.id)];
+ const epoch=Number((state.tabEpochs||{})[String(tab.id)]||0);
+ return {pageIsListing:true,pageCapture:pageState?.key===key&&pageState?.epoch===epoch?pageState:null};
+}
 async function setStatus(phase,message,tabId,extra={}){
  const current=await getState();
- const target=tabId||current.activeTabId||null;
  const queue=Array.isArray(current.queue)?current.queue:[];
  const payload={phase,message,queued:queue.length,at:new Date().toISOString(),...extra};
  await chrome.storage.local.set({syncPhase:phase,syncStatus:message,statusUpdatedAt:payload.at,...extra});
- await reportBadge(target,phase,queue.length);
- await notifyTab(target,payload);
 }
 async function scheduleRetry(count){
  if(count>0)await chrome.alarms.create(ALARM,{delayInMinutes:2,periodInMinutes:5});
