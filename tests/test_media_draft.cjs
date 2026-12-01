@@ -133,6 +133,16 @@ run('site/media-client.js',context);
  assert.equal(archived.size,8*1024*1024+1);
  assert.equal(extensionParts.filter(x=>x.action==='mediaPart').length,18,'large listing image should retry one transient failure and still upload 17 chunks');
  assert.ok(!read('extension/media-upload.js').includes('8MB'));
+ const attachStart=extensionParts.length;
+ await extensionContext.self.HQMediaExtension.attach(
+  {houseId:'',candidateId:'PENDING-5I5J-819741515'},
+  'fake-extension-session',
+  {driveFileId:'candidate-drive-image-123456',mimeType:'image/jpeg',name:'listing.jpg',size:1234,sourceUrl:'https://3dvr-cdn.5i5j.com/wateracturalSurvey/listing.jpg',previewData:'data:image/jpeg;base64,dGVzdA=='}
+ );
+ const candidateAttach=extensionParts.slice(attachStart).find(x=>x.action==='mediaAttach');
+ assert.equal(candidateAttach.candidateId,'PENDING-5I5J-819741515','Chrome should attach Drive media to a pending candidate when there is no houseId');
+ assert.equal(candidateAttach.houseId,'');
 
- console.log('Media draft offline checks: PASS (H5 and Chrome retry transient failures)');
+ console.log('Media draft offline checks: PASS (H5 and Chrome retry transient failures; candidate photo attach)');
+
 })().catch(e=>{console.error(e);process.exitCode=1});
