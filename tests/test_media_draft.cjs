@@ -33,7 +33,7 @@ const inline=html.slice(html.lastIndexOf('<script>')+8,html.lastIndexOf('</scrip
 new vm.Script(inline,{filename:'site inline'});
 // The listing resolver must read the current photo schema as well as legacy fields.
 const imageStart=inline.indexOf('function firstImage(h){');
-const imageEnd=inline.indexOf('function photoMarkup',imageStart);
+const imageEnd=inline.indexOf('function nextHouseId',imageStart);
 assert.ok(imageStart>=0&&imageEnd>imageStart,'listing photo resolver must exist in the main page');
 const imageContext={esc:value=>String(value),metricIcon:()=>'<svg></svg>'};
 vm.runInNewContext(inline.slice(imageStart,imageEnd)+';this.firstImage=firstImage;this.photoMarkup=photoMarkup;',imageContext,{filename:'listing-photo-resolver'});
