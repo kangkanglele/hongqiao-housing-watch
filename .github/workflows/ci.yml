@@ -51,13 +51,13 @@ jobs:
         if: success()
         run: |
           mkdir -p artifacts
-          (cd extension && zip -qr ../artifacts/hongqiao-chrome-extension-v0.9.4-preview.zip .)
+          (cd extension && zip -qr ../artifacts/hongqiao-chrome-extension-v0.9.5-preview.zip .)
 
       - name: Upload Chrome extension package
         if: success()
         uses: actions/upload-artifact@v4
         with:
-          name: hongqiao-chrome-extension-v0.9.4-preview
-          path: artifacts/hongqiao-chrome-extension-v0.9.4-preview.zip
+          name: hongqiao-chrome-extension-v0.9.5-preview
+          path: artifacts/hongqiao-chrome-extension-v0.9.5-preview.zip
           if-no-files-found: error
           retention-days: 14
