@@ -13,12 +13,14 @@ button:disabled{opacity:.42;cursor:not-allowed}
 .status-icon{width:32px;height:32px;border-radius:10px;background:#171717;color:#fff;display:grid;place-items:center;font-size:13px;font-weight:800;letter-spacing:-.8px;flex:none}
 .status-icon[hidden]{display:none}
 .status-card[data-phase=error] .status-icon{background:#fce8e6;color:var(--red)}
-.status-card[data-phase=extracting] .status-icon,.status-card[data-phase=syncing] .status-icon{background:#eeeeee;color:#171717}
+.status-card[data-phase=extracting] .status-icon,.status-card[data-phase=syncing] .status-icon{background:#eeeeee;color:transparent}
+.status-icon[data-working=true]{position:relative}
+.status-icon[data-working=true]::after{content:"";position:absolute;width:14px;height:14px;border:2px solid #17171725;border-top-color:#171717;border-radius:50%;animation:spin .7s linear infinite}
 .status-copy{min-width:0;flex:1}
 .status-copy strong{display:block;font-size:14px;font-weight:720;color:#171717}
 .status-copy p{margin:4px 0 0;color:#777;font-size:12px;line-height:1.55;overflow-wrap:anywhere}
 .status-card[data-phase=extracting] .status-icon,.status-card[data-phase=syncing] .status-icon{animation:working 1s ease-in-out infinite}
-@keyframes working{50%{opacity:.55}}
+@keyframes spin{to{transform:rotate(360deg)}}
 .listing,.auth{margin-top:12px;padding:13px;background:var(--paper);border:1px solid var(--line);border-radius:13px}
 .listing-label{color:#999;font-size:10px;margin-bottom:5px}
 .listing>strong{display:block;font-size:13px;line-height:1.55;font-weight:700;color:#171717}
@@ -33,6 +35,8 @@ label{display:block;color:#555;font-size:12px;font-weight:650;margin-bottom:7px}
 button.primary,button.secondary,.footer button{border-radius:9px;padding:10px 13px;font-weight:680;white-space:nowrap;transition:background .15s,border-color .15s}
 button.primary{border:1px solid #171717;background:#171717;color:#fff}
 button.primary:hover:not(:disabled){background:#333;border-color:#333}
+button.primary[data-busy=true]{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-width:112px}
+button.primary[data-busy=true]::before{content:"";width:12px;height:12px;flex:none;border:2px solid #ffffff65;border-top-color:#fff;border-radius:50%;animation:spin .7s linear infinite}
 button.secondary,.footer button.secondary{border:1px solid #dedede;background:#fff;color:#444}
 button.secondary:hover:not(:disabled),.footer button.secondary:hover:not(:disabled){background:#f4f4f4}
 .auth input{min-width:0;flex:1;border:1px solid #dedede;border-radius:9px;padding:10px;font-size:14px;letter-spacing:3px;background:#fff;color:#171717}
