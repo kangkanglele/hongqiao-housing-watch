@@ -25,9 +25,9 @@ const chrome={
  scripting:{
   executeScript:async options=>{
    if(options.files?.includes('extract.js')){
-    if(holdExtract)return await new Promise(resolve=>{resolveExtract=()=>resolve([{result:{platform:'贝壳',platformId:'101126703003',url:activeUrl,community:'水木天成碧杉园',area:71.31,price:56,title:'南向一居'}}])});
+    if(holdExtract)return await new Promise(resolve=>{resolveExtract=()=>resolve([{result:{platform:'贝壳',platformId:'101126703003',url:activeUrl,community:'水木天成碧杉园',area:71.31,price:56,title:'南向一居',images:['https://image1.ljcdn.com/real-estate/room.jpg']}}])});
     if(extractFails)return [{result:{error:'页面字段读取失败'}}];
-    return [{result:{platform:'贝壳',platformId:'101126703003',url:activeUrl,community:'水木天成碧杉园',area:71.31,price:56,title:'南向一居'}}];
+    return [{result:{platform:'贝壳',platformId:'101126703003',url:activeUrl,community:'水木天成碧杉园',area:71.31,price:56,title:'南向一居',images:['https://image1.ljcdn.com/real-estate/room.jpg']}}];
    }
    return [];
   }
