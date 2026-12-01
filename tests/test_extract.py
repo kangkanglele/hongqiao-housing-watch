@@ -23,4 +23,28 @@ with sync_playwright() as pw:
  assert o['community']=='水木天成碧杉园',o
  print('PASS extract: community from explicit 小区 fact label')
  page.close()
+
+ # 5i5j mobile listing: price is shown before its label, community is a linked
+ # xiaoqu entry, and gallery originals live in anchor hrefs on 3dvr-cdn.
+ five_html='''<!doctype html><html><head><title>涟源里二手房_急卖，南北通透大两居室</title></head><body>
+ <h1>急卖，南北通透大两居室 不到顶 有车位 随时看房</h1>
+ <p>65万</p><p>售价</p><p>2室1厅1卫</p><p>71.32㎡</p>
+ <p>楼层高楼层/6层</p><p>朝向南北</p><p>装修简装</p>
+ <a href="https://m.5i5j.com/tj/xiaoqu/310723.html">小区涟源里</a>
+ <div class="gallery">
+  <a href="https://3dvr-cdn.5i5j.com/zhongqu_outputfiles/tj_test/wateracturalSurvey/floorPlan.jpg?time=1"><img src="floorPlan.jpg" width="500" height="300"></a>
+  <a href="https://3dvr-cdn.5i5j.com/zhongqu_outputfiles/tj_test/wateracturalSurvey/1755520460186.jpg?time=1"><img src="1755520460186.jpg" width="800" height="600"></a>
+  <a href="https://3dvr-cdn.5i5j.com/zhongqu_outputfiles/tj_test/wateracturalSurvey/1755520469855.jpg?time=1"><img src="1755520469855.jpg" width="800" height="600"></a>
+ </div></body></html>'''
+ page=b.new_page();page.set_content(five_html)
+ five=page.evaluate(src.replace('const loc=location.href;', 'const loc='+json.dumps('https://m.5i5j.com/tj/ershoufang/819741515.html')+';'))
+ assert five['platform']=='我爱我家' and five['platformId']=='819741515',five
+ assert five['community']=='涟源里',five
+ assert five['price']==65,five
+ assert five['area']==71.32 and five['rooms']=='2室1厅',five
+ assert five['floorBand']=='高楼层/6层' and five['orientation']=='南北' and five['decoration']=='简装',five
+ assert len(five['images'])>=2 and '1755520460186.jpg' in five['images'][0],five
+ assert all('floorPlan' not in image for image in five['images']),five
+ print('PASS extract: 5i5j mobile community, price-before-label and linked gallery originals')
+ page.close()
  b.close()
