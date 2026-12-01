@@ -16,6 +16,40 @@ with sync_playwright() as pw:
   assert o['floor'] is None,o
   print('PASS extract:',o['platform'],o['platformId'],'area',o['area'],'price',o['price'])
   page.close()
+
+ # Beike mobile app-share detail pages expose the hero photo as a relative
+ # pc0_ filename, while the real CDN URL is visible in loaded image resources.
+ beike_gallery_html='''<!doctype html><html><head><title>水木天成碧杉园 标准跃层</title></head><body>
+ <div class="top-gallery">
+  <img src="pc0_E3ywOCF51.jpg" width="390" height="260">
+  <img src="animation.adf8edc87db17dce32e3.png" width="390" height="260">
+  <img src="pc0_E3ywOCF51.jpg" width="390" height="260">
+ </div>
+ <h1>水木碧杉园 标准跃层 装修还不错 楼下带客厅 正式厨</h1>
+ <p>56万 售价</p><p>71.31m² 建筑面积</p>
+ <a href="https://m.ke.com/tj/xiaoqu/1211046113451/">小区：水木天成碧杉园</a>
+ <div class="recommend"><img src="https://image1.ljcdn.com/house/pc1_recommend.jpg!m_fill,w_210,h_164,f_jpg" width="210" height="164"></div>
+ </body></html>'''
+ page=b.new_page();page.set_content(beike_gallery_html)
+ page.evaluate("""() => {
+  const entries=[
+   {name:'https://image1.ljcdn.com/house/pc0_E3ywOCF51.jpg',initiatorType:'img'},
+   {name:'https://image1.ljcdn.com/house/pc0_second-photo.jpg',initiatorType:'img'},
+   {name:'https://image1.ljcdn.com/house/pc1_recommend.jpg!m_fill,w_210,h_164,f_jpg',initiatorType:'img'}
+  ];
+  performance.getEntriesByType=type=>type==='resource'?entries:[];
+ }""")
+ beike=page.evaluate(src.replace('const loc=location.href;', 'const loc='+json.dumps('https://m.ke.com/tj/ershoufang/101126703003.html?shareSource=beike_app')+';'))
+ assert beike['platform']=='贝壳' and beike['platformId']=='101126703003',beike
+ assert beike['community']=='水木天成碧杉园',beike
+ assert len(beike['images'])==2,beike
+ assert any('pc0_E3ywOCF51.jpg' in image for image in beike['images']),beike
+ assert any('pc0_second-photo.jpg' in image for image in beike['images']),beike
+ assert all('pc1_' not in image for image in beike['images']),beike
+ assert all('m.ke.com/tj/ershoufang/pc0_' not in image for image in beike['images']),beike
+ print('PASS extract: Beike mobile share gallery resolves pc0_ image resources and excludes pc1 recommendations')
+ page.close()
+
  # Community may be listed in a labelled fact row rather than the title.
  label_html='''<!doctype html><html><head><title>南向一室</title></head><body><h1>南向一室</h1><p>'''+('普通说明文字'*100)+'''</p><p>小区：</p><p>水木天成碧杉园</p><p>建筑面积：71.31㎡</p><p>56万</p></body></html>'''
  page=b.new_page();page.set_content(label_html)
