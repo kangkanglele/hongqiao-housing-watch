@@ -57,7 +57,8 @@ function mergeRecord(state,input){
  state.linkLedger=Array.isArray(state.linkLedger)?state.linkLedger:[];
  const matchesCandidate=c=>c.listingKey===id.key||(String(c.platformListingId||'')===id.id&&c.platform===id.channel);
  const candidate=state.listingCandidates.find(matchesCandidate)||null;
- const isValidCommunity=name=>!!name&&VALID_NAMES.includes(name)&&(state.scopes||[]).some(s=>s.name===name);
+ // 当前云端小区目录是唯一有效范围；用户以后新增小区时，无需再改写服务端白名单。
+ const isValidCommunity=name=>!!name&&(state.scopes||[]).some(s=>s.name===name);
  const inputCommunity=str(input.community,60);
  const candidateCommunity=str(candidate?.community,60);
  // A previously saved, verified community is the fallback when the listing page
@@ -70,6 +71,13 @@ function mergeRecord(state,input){
  const visitStatus=['未看','看房','看过'].includes(input.visitStatus)?input.visitStatus:'未看';
  const hasVisitChoice=input.visitStatusExplicit===true;
  const incomingTitle=str(input.title,180);
+ const effectiveTitle=incomingTitle||str(candidate?.title,180);
+ const effectivePrice=price??num(candidate?.price);
+ const effectiveArea=area??num(candidate?.area);
+ const effectiveRooms=str(input.rooms,50)||str(candidate?.rooms,50);
+ const namedCommunity=!!community&&!['待匹配小区','待核实','未知'].includes(community);
+ // 资料齐全但小区不在用户监控目录时，归入监控外线索，而不是“待补全”。
+ const outsideScope=namedCommunity&&!validCommunity&&effectivePrice!==null&&effectiveArea!==null&&!!effectiveRooms&&!!effectiveTitle;
  const images=Array.isArray(input.images)?input.images.filter(x=>typeof x==='string'&&/^https:\/\//i.test(x)).slice(0,12).map(x=>x.slice(0,1000)):[];
  const src={channel:id.channel,platformId:id.id,url:id.canonical,rawUrl:url,originalUrl:url,urlType:'官方单套详情',relation:'Chrome用户主动打开的页面（DOM提取）',checked:now};
  let out,mutation=false;
@@ -179,7 +187,13 @@ function mergeRecord(state,input){
    if(candidate.canonicalUrl!==id.canonical){candidate.canonicalUrl=id.canonical;mutation=true;}
    if(candidate.lastSeen!==now){candidate.lastSeen=now;mutation=true;}
    if(hasVisitChoice&&candidate.visitStatus!==visitStatus){candidate.visitStatus=visitStatus;candidate.visitStatusChangedAt=stamp;if(visitStatus==='看过')candidate.visitSeenAt=stamp;mutation=true;}
-   out={status:'pending_unchanged',candidateId:candidate.candidateId};
+   const nextCandidateStatus=outsideScope?'outside_scope':'incomplete';
+   const nextRecordStatus=outsideScope?'小区不在当前监控目录':'核心资料待补全';
+   const nextReviewReason=outsideScope?'小区不在当前监控目录':'核心资料尚未齐全';
+   if(candidate.candidateStatus!==nextCandidateStatus){candidate.candidateStatus=nextCandidateStatus;mutation=true;}
+   if(candidate.recordStatus!==nextRecordStatus){candidate.recordStatus=nextRecordStatus;mutation=true;}
+   if(candidate.reviewReason!==nextReviewReason){candidate.reviewReason=nextReviewReason;mutation=true;}
+   out={status:outsideScope?(mutation?'outside_scope_updated':'outside_scope_unchanged'):'pending_unchanged',candidateId:candidate.candidateId};
   }else{
    const c={
     candidateId:'PENDING-'+(id.channel==='我爱我家'?'5I5J-':'KE-')+id.id,
@@ -188,18 +202,22 @@ function mergeRecord(state,input){
     title:incomingTitle||id.channel+' · '+id.id,area,price,
     rooms:str(input.rooms,50),floor,floorBand:str(input.floorBand,60),
     orient:str(input.orientation,30),elevator:str(input.elevator,10)||'未知',
-    firstSeen:now,lastSeen:now,recordStatus:'官方详情已采集·小区待确认',
+    firstSeen:now,lastSeen:now,
+    recordStatus:outsideScope?'小区不在当前监控目录':'核心资料待补全',
+    candidateStatus:outsideScope?'outside_scope':'incomplete',
+    reviewReason:outsideScope?'小区不在当前监控目录':'核心资料尚未齐全',
     sourceCheck:'用户当前浏览器页面 DOM',providedBy:'Chrome 插件',
     urlVerifiedStructure:true,detailsVerifiedByPlatform:false,sourceImages:images,
     visitStatus,visitStatusChangedAt:stamp,visitSeenAt:visitStatus==='看过'?stamp:null
    };
    state.listingCandidates.push(c);mutation=true;
-   out={status:'pending_community',candidateId:c.candidateId};
+   out={status:outsideScope?'outside_scope_created':'pending_community',candidateId:c.candidateId};
   }
  }
  const pending=String(out.status).startsWith('pending_');
+ const outside=String(out.status).startsWith('outside_scope');
  const linkedId=out.houseId||out.candidateId||found?.id||'';
- const nextLedgerStatus=out.status==='already_hidden'?'archived':pending?'pending_verification':'active';
+ const nextLedgerStatus=out.status==='already_hidden'?'archived':outside?'outside_scope':pending?'pending_verification':'active';
  const old=state.linkLedger.find(x=>x.key===id.key);
  if(old){
   if(old.lastSeen!==now){old.lastSeen=now;mutation=true;}
@@ -224,7 +242,7 @@ async function ingest(record){
  for(let attempt=0;attempt<3;attempt++){
   const latest=await google('load');if(!latest.state?.houses||!Array.isArray(latest.state.scopes))throw Error('云端数据未初始化；拒绝写入，防止覆盖');
   const st=latest.state;const result=mergeRecord(st,record);
-  if(['unchanged','pending_unchanged','already_hidden'].includes(result.status))return {...result,version:latest.version,platformKey:identityInfo.key};
+  if(['unchanged','pending_unchanged','outside_scope_unchanged','already_hidden'].includes(result.status))return {...result,version:latest.version,platformKey:identityInfo.key};
   try{const end=await commitWholeState(st,Number(latest.version||0));return {...result,version:end.version,platformKey:identityInfo.key}}
   catch(e){if(!e.conflict&&!/版本已变化|版本冲突/.test(e.message))throw e;if(attempt===2)throw Error('云端有并发写入冲突，已留在本地重试队列');await new Promise(r=>setTimeout(r,350*(attempt+1)))}
  }
