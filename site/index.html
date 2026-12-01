@@ -975,14 +975,33 @@ function render(){
   }
  }
 }
+function isOutsideScopeCandidate(x){
+ const community=String(x.community||'').trim();
+ if(!community||['待匹配小区','待核实','未知'].includes(community)||scopeFor(community))return false;
+ const complete=Number(x.price)>0&&Number(x.area)>0&&!!String(x.rooms||'').trim()&&!!String(x.title||'').trim();
+ return x.candidateStatus==='outside_scope'||complete;
+}
 function pendingCandidatesForOverview(){
- return (state.listingCandidates||[]).filter(x=>inspectListingUrl(x.originalUrl||x.url,x.platform).ok);
+ return (state.listingCandidates||[]).filter(x=>inspectListingUrl(x.originalUrl||x.url,x.platform).ok&&!isOutsideScopeCandidate(x));
+}
+function outOfScopeCandidatesForOverview(){
+ return (state.listingCandidates||[]).filter(x=>inspectListingUrl(x.originalUrl||x.url,x.platform).ok&&isOutsideScopeCandidate(x));
 }
 function showPendingCandidates(){
  const pending=pendingCandidatesForOverview();
  const rows=pending.map(x=>`<div class="quarantine-item"><div><strong>${esc(x.community&&x.community!=='待核实'?x.community:x.platform+'房源 '+x.platformListingId)}</strong><div class="muted">${esc(x.platform)} · ${x.price?esc(x.price)+'万 · ':''}${x.area?esc(x.area)+'㎡':''}</div><a href="${esc(urlSafe(x.originalUrl||x.url))}" target="_blank" rel="noopener noreferrer">官方原始链接 ${bhIcon('external',12)}</a></div>${cloudConfig.token?`<button class="btn sm" data-action="promoteCandidate" data-id="${esc(x.candidateId)}">补全建档</button>`:`<button class="btn sm" data-ui="goSettings">解锁后建档</button>`}</div>`).join('');
  modal('待补全房源 · '+pending.length+' 条',
- `<p class="muted">这些房源已有有效的单套详情链接，但小区或核心资料尚未补齐。Chrome 插件采集后会自动补全并建档；若仍无法确认所属小区，会继续保留在这里，避免错误归类。</p><div class="hq-pending-modal-list">${rows||'<div class="empty">暂无待补全的官方房源链接</div>'}</div>`);
+ `<p class="muted">这里只保留核心资料尚未补齐的有效房源链接。Chrome 插件再次采集后会自动更新；资料完整但小区不在监控目录的房源，会单独放入「监控外房源」。</p><div class="hq-pending-modal-list">${rows||'<div class="empty">暂无待补全的官方房源链接</div>'}</div>`);
+}
+function showOutOfScopeCandidates(){
+ const items=outOfScopeCandidatesForOverview();
+ const rows=items.map(x=>{
+  const image=firstImage(x);
+  const title=x.title||x.platform+'房源 '+x.platformListingId;
+  return `<div class="quarantine-item"><div class="hq-candidate-row"><div class="hq-candidate-thumb">${image?`<img loading="lazy" referrerpolicy="no-referrer" src="${esc(image)}" alt="${esc(x.community||'房源')}照片">`:'<span>暂无照片</span>'}</div><div class="hq-candidate-info"><strong>${esc(x.community||'小区待确认')} · ${esc(title)}</strong><div class="muted">${esc(x.platform)} · ${x.price?esc(x.price)+'万 · ':''}${x.area?esc(x.area)+'㎡ · ':''}${esc(x.rooms||'户型待核实')}</div><div class="muted">小区不在当前监控目录，不计入待补全</div><a href="${esc(urlSafe(x.originalUrl||x.url))}" target="_blank" rel="noopener noreferrer">官方原始链接 ${bhIcon('external',12)}</a></div></div></div>`;
+ }).join('');
+ modal('监控外房源 · '+items.length+' 条',
+ `<p class="muted">这些房源的核心资料已采集，但所属小区不在当前监控目录。系统暂不把它们加入正式房源库，也不再混入「待补全」。如果以后需要监控该小区，可先在小区管理中添加，再重新采集。</p><div class="hq-pending-modal-list">${rows||'<div class="empty">暂无监控范围外的房源</div>'}</div>`);
 }
 function renderHouses(){
  const houses=state.houses.filter(h=>!h.deletedAt);
@@ -991,7 +1010,8 @@ function renderHouses(){
  const toVisit=houses.filter(h=>visitStateOf(h)==='看房');
  const archived=state.houses.filter(h=>h.deletedAt).length;
  const communities=Array.from(new Set(houses.map(h=>h.community).filter(Boolean))).sort();
- const pending=(state.listingCandidates||[]).filter(x=>inspectListingUrl(x.originalUrl||x.url,x.platform).ok);
+ const pending=pendingCandidatesForOverview();
+ const outsideScope=outOfScopeCandidatesForOverview();
  const readOnly=!cloudConfig.token;
  return `
  <section class="bh-overview-head"><h1>房源概览</h1></section>
@@ -1000,6 +1020,7 @@ function renderHouses(){
   <div class="bh-metric"><div class="bh-metric-top"><span class="bh-metric-label">待看房源</span>${metricIcon('calendar')}</div><div class="bh-metric-value">${toVisit.length}<small>套</small></div></div>
   <div class="bh-metric"><div class="bh-metric-top"><span class="bh-metric-label">重点关注</span>${metricIcon('bookmark')}</div><div class="bh-metric-value">${focus.length}<small>套</small></div></div>
   <button type="button" class="bh-metric bh-metric-action" data-ui="pendingLinks" aria-label="待补全房源 ${pending.length} 条，查看详情"><div class="bh-metric-top"><span class="bh-metric-label">待补全房源</span>${metricIcon('filePlus')}</div><div class="bh-metric-value">${pending.length}<small>条</small></div></button>
+  <button type="button" class="bh-metric bh-metric-action" data-ui="outOfScopeLinks" aria-label="监控外房源 ${outsideScope.length} 条，查看详情"><div class="bh-metric-top"><span class="bh-metric-label">监控外房源</span>${metricIcon('external')}</div><div class="bh-metric-value">${outsideScope.length}<small>条</small></div></button>
  </section>
  <section class="bh-list-head"><div class="bh-list-title"><h2>房源列表</h2></div>
   <div class="bh-browse-toolbar">
@@ -1417,7 +1438,7 @@ window.addEventListener('focus',()=>{if(!document.hidden)onCloudWake()});
 window.addEventListener('pageshow',e=>{if(e.persisted)onCloudWake(true)});
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)onCloudWake()});
 window.addEventListener('online',()=>{if(cloudStartupDone)onCloudWake(true)});
-document.addEventListener('click',e=>{const ui=e.target.closest('[data-ui]');if(ui){const cmd=ui.dataset.ui;if(cmd==='drawerOpen'){openBhDrawer();return}if(cmd==='pendingLinks'){showPendingCandidates();return}if(cmd==='drawerClose'){closeBhDrawer();return}if(cmd==='goSettings'){closeOverlay();tab='settings';render();window.scrollTo(0,0);return}if(cmd==='searchToggle'){searchOpen=!searchOpen;render();if(searchOpen)document.getElementById('search')?.focus();return}if(cmd==='searchClose'){search='';searchOpen=false;render();return}if(cmd==='help'){modal('买房助手 · 使用说明','<p>房源信息、历史价格、看房行程和小区记录均可查看。新增、修改或归档需要在「数据管理」输入 PIN。</p><p>正式房源须有可识别的单套官方详情链接；待核实线索独立保存，不能计入正式房源。</p><p>首页概览来自真实数据库，筛选条默认展开，左右滑动查看更多状态。</p>');return}}const close=e.target.closest('[data-close]');if(close&&(close===e.target||e.target.closest('button[data-close]'))){closeOverlay();return}const nt=e.target.closest('[data-tab]');if(nt){if(configFormDirty&&tab==='config'&&nt.dataset.tab!=='config'){if(!confirm('页面配置有未保存的修改，确认放弃吗？'))return;configFormDirty=false;}closeBhDrawer();tab=nt.dataset.tab;filter=state.pageConfig.defaultFilter;search='';searchOpen=false;render();window.scrollTo(0,0);return}const ff=e.target.closest('[data-filter]');if(ff){window.__hqUserFiltersTouched=true;filter=ff.dataset.filter;render();return}const vv=e.target.closest('[data-view]');if(vv){window.__hqUserFiltersTouched=true;view=vv.dataset.view;render();return}const oo=e.target.closest('[data-open]');if(oo){openDetail(oo.dataset.open);return}const marketTab=e.target.closest('[data-market-view]');if(marketTab){marketView=marketTab.dataset.marketView==='records'?'records':'macro';render();return}const a=e.target.closest('[data-action]');if(!a)return;const action=a.dataset.action;const publicActions=new Set(['visitSelectTab','visitFilter','reopen','shareHouse','exportLinks','export','saveCloudConfig','lockCloud','cloudPull']);if(!cloudConfig.token&&!publicActions.has(action)){toast('当前为公开只读模式；输入 PIN 解锁后才能修改数据');tab='settings';render();return;}const id=a.dataset.id, h=state.houses.find(x=>x.id===id);switch(action){
+document.addEventListener('click',e=>{const ui=e.target.closest('[data-ui]');if(ui){const cmd=ui.dataset.ui;if(cmd==='drawerOpen'){openBhDrawer();return}if(cmd==='pendingLinks'){showPendingCandidates();return}if(cmd==='outOfScopeLinks'){showOutOfScopeCandidates();return}if(cmd==='drawerClose'){closeBhDrawer();return}if(cmd==='goSettings'){closeOverlay();tab='settings';render();window.scrollTo(0,0);return}if(cmd==='searchToggle'){searchOpen=!searchOpen;render();if(searchOpen)document.getElementById('search')?.focus();return}if(cmd==='searchClose'){search='';searchOpen=false;render();return}if(cmd==='help'){modal('买房助手 · 使用说明','<p>房源信息、历史价格、看房行程和小区记录均可查看。新增、修改或归档需要在「数据管理」输入 PIN。</p><p>正式房源须有可识别的单套官方详情链接；待核实线索独立保存，不能计入正式房源。</p><p>首页概览来自真实数据库，筛选条默认展开，左右滑动查看更多状态。</p>');return}}const close=e.target.closest('[data-close]');if(close&&(close===e.target||e.target.closest('button[data-close]'))){closeOverlay();return}const nt=e.target.closest('[data-tab]');if(nt){if(configFormDirty&&tab==='config'&&nt.dataset.tab!=='config'){if(!confirm('页面配置有未保存的修改，确认放弃吗？'))return;configFormDirty=false;}closeBhDrawer();tab=nt.dataset.tab;filter=state.pageConfig.defaultFilter;search='';searchOpen=false;render();window.scrollTo(0,0);return}const ff=e.target.closest('[data-filter]');if(ff){window.__hqUserFiltersTouched=true;filter=ff.dataset.filter;render();return}const vv=e.target.closest('[data-view]');if(vv){window.__hqUserFiltersTouched=true;view=vv.dataset.view;render();return}const oo=e.target.closest('[data-open]');if(oo){openDetail(oo.dataset.open);return}const marketTab=e.target.closest('[data-market-view]');if(marketTab){marketView=marketTab.dataset.marketView==='records'?'records':'macro';render();return}const a=e.target.closest('[data-action]');if(!a)return;const action=a.dataset.action;const publicActions=new Set(['visitSelectTab','visitFilter','reopen','shareHouse','exportLinks','export','saveCloudConfig','lockCloud','cloudPull']);if(!cloudConfig.token&&!publicActions.has(action)){toast('当前为公开只读模式；输入 PIN 解锁后才能修改数据');tab='settings';render();return;}const id=a.dataset.id, h=state.houses.find(x=>x.id===id);switch(action){
  case 'visitSelectTab':visitView=a.dataset.visitTab==='history'?'history':'pending';render();break;
  case 'visitMarkSeen':if(h){if(visitApplyStatus(h,'看过')){changed(h,'看房状态','标记看过；进入历史时间轴');save();}visitView='history';render();toast('已归入看房历史');}break;
  case 'visitNew':editVisitSession();break;
