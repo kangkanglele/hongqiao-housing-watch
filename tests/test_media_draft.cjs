@@ -108,10 +108,13 @@ run('site/media-client.js',context);
  const extensionParts=[];
  let extensionFirstPartFailure=true;
  const largeImage=new Blob([Buffer.alloc(8*1024*1024+1,7)],{type:'image/jpeg'});
+ const legacyImage=new Blob([Buffer.alloc(2048,4)],{type:'image/jpeg'});
  const extensionContext={
   self:{},URL,Blob,Uint8Array,Buffer,Promise,Math,String,Number,Error,setTimeout,clearTimeout,
   btoa:s=>Buffer.from(s,'binary').toString('base64'),
   fetch:async(url,options={})=>{
+   if(String(url).startsWith('https://image2a.5i5j.com/'))throw Error('simulated legacy CDN TLS endpoint unavailable');
+   if(String(url).startsWith('http://image2a.5i5j.com/'))return {ok:true,status:200,headers:{get:()=> 'image/jpeg'},blob:async()=>legacyImage};
    if(String(url).startsWith('https://image1.ljcdn.com/')){
     return {ok:true,status:200,headers:{get:()=> 'image/jpeg'},blob:async()=>largeImage};
    }
@@ -125,6 +128,15 @@ run('site/media-client.js',context);
   }
  };
  run('extension/media-upload.js',extensionContext);
+ const mediaApi=extensionContext.self.HQMediaExtension;
+ assert.equal(mediaApi.validUrl('http://image2a.5i5j.com/scm/HOUSE_CUSTOMER/room.jpg'),'http://image2a.5i5j.com/scm/HOUSE_CUSTOMER/room.jpg','only the exact legacy 5i5j image CDN path may use HTTP');
+ assert.throws(()=>mediaApi.validUrl('http://evil.example/scm/HOUSE_CUSTOMER/room.jpg'),'non-5i5j HTTP image hosts must be rejected');
+ assert.throws(()=>mediaApi.validUrl('http://image2a.5i5j.com/other/path.jpg'),'unrelated paths on the legacy CDN must be rejected');
+ const legacyArchived=await mediaApi.upload(
+  {imageUrl:'http://image2a.5i5j.com/scm/HOUSE_CUSTOMER/legacy.jpg',platformId:'819644244',index:0,listingKey:'5i5j:819644244'},
+  'fake-extension-session'
+ );
+ assert.equal(legacyArchived.sourceUrl,'http://image2a.5i5j.com/scm/HOUSE_CUSTOMER/legacy.jpg','fallback to the exact legacy HTTP image URL when HTTPS is unavailable');
  const archived=await extensionContext.self.HQMediaExtension.upload(
   {imageUrl:'https://image1.ljcdn.com/real-estate/large.jpg',platformId:'12345678',index:0,listingKey:'ke:12345678'},
   'fake-extension-session'
