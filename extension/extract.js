@@ -97,6 +97,8 @@ function extractListingFromCurrentPage(){
    if(!raw||typeof raw!=='string')return;
    let addr;try{addr=new URL(raw,location.href);}catch(_){return;}
    if(addr.protocol!=='https:')return;
+   // 5i5j 的 img[src] 常是相对占位文件名；真实原图从相册 a[href] 读取，避免拼出详情页下的伪图片地址。
+   if(platform==='我爱我家'&&!/^https:\/\//i.test(raw)&&!String(raw).startsWith('//'))return;
    const imageHost=addr.hostname.toLowerCase();
    if(!(/(^|\.)(ljcdn\.com|ke\.com|lianjia\.com|5i5j\.com)$/.test(imageHost)))return;
    if(/(avatar|agent|broker|logo|qrcode|qr_code|map|sprite|icon|captcha)/i.test(addr.pathname))return;
