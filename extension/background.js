@@ -226,19 +226,27 @@ async function flushMediaQueue(tabId,manual=false){
   return {ok:remaining===0,queued:remaining,retryable,completed:complete};
  }finally{mediaBusy=false;}
 }
-async function capture(record,tabId){
- if(!record||!['贝壳','链家','我爱我家'].includes(record.platform)||!/^\d{8,}$/.test(String(record.platformId||'')))throw Error('仅接收贝壳、链家或我爱我家官网单套详情页');
+async function capture(record,tabId,pageUrl,epoch){
+ if(!record||!['贝壳','链家','我爱我家'].includes(record.platform)||!/^\\d{8,}$/.test(String(record.platformId||'')))throw Error('仅接收贝壳、链家或我爱我家官网单套详情页');
+ const sourceUrl=pageUrl||record.url||'';
+ const pageKey=listingPageIdentity(sourceUrl);
+ const captureEpoch=epoch===undefined&&tabId?await currentTabEpoch(tabId):epoch;
+ const publicRecord={...record};
+ delete publicRecord._captureTabId;delete publicRecord._captureUrl;delete publicRecord._captureEpoch;
  const current=await getState(),queue=Array.isArray(current.queue)?current.queue:[];
- const item={...record,queueId:queueKey(record),queuedAt:new Date().toISOString()};
+ const item={...publicRecord,queueId:queueKey(record),queuedAt:new Date().toISOString(),
+  _captureTabId:pageKey?tabId||null:null,_captureUrl:pageKey?sourceUrl:'',_captureEpoch:captureEpoch};
  const index=queue.findIndex(x=>x.queueId===item.queueId);
  if(index>=0)queue[index]=item;else queue.push(item);
- await chrome.storage.local.set({queue,lastCapture:{...record,capturedAt:item.queuedAt},activeTabId:tabId||current.activeTabId||null});
+ await chrome.storage.local.set({queue,lastCapture:{...publicRecord,capturedAt:item.queuedAt},activeTabId:tabId||current.activeTabId||null});
  await scheduleRetry(queue.length);
  const latest=await getState();
  if(!latest.session){
   await setStatus('auth_required','房源已保存在本机，请输入 PIN 连接云端',tabId);
+  if(pageKey)await setPageCaptureState(tabId,sourceUrl,'error','房源已暂存在本机，但尚未完成云端采集；请先连接云端',publicRecord,captureEpoch);
   return {ok:true,queued:queue.length,authed:false};
  }
+ if(pageKey)await setPageCaptureState(tabId,sourceUrl,'syncing','已识别当前房源，正在保存云端…',publicRecord,captureEpoch);
  await setStatus('queued','房源已安全暂存，正在同步云端…',tabId);
  const result=await flush(tabId);
  return {ok:true,queued:(await getState()).queue?.length||0,authed:true,...result};
@@ -265,24 +273,32 @@ async function flush(tabId){
    return {ok:!m.queued,queued:0,mediaQueued:m.queued||0};
   }
   if(!current.session){
+   for(const item of queue){
+    const context=capturePageContext(item);
+    if(context)await setPageCaptureState(context.tabId,context.url,'error','房源已暂存在本机，但尚未完成云端采集；请先连接云端',item,context.epoch);
+   }
    await setStatus('auth_required','有 '+queue.length+' 条房源已保存在本机，输入 PIN 后自动同步',tabId);
    await scheduleRetry(queue.length);
    return {ok:false,queued:queue.length,authRequired:true};
   }
-  const total=queue.length;
+  const total=queue.length,successfulItems=[];
   await setStatus('syncing','正在同步 0/'+total+' 条房源…',tabId);
   for(const item of [...queue]){
    let response,body;
+   const context=capturePageContext(item);
    try{
     response=await fetch(API,{
      method:'POST',
      headers:{'content-type':'application/json','authorization':'Bearer '+current.session},
-     body:JSON.stringify({action:'capture',record:item})
+     body:JSON.stringify({action:'capture',record:(()=>{
+      const safe={...item};delete safe._captureTabId;delete safe._captureUrl;delete safe._captureEpoch;return safe;
+     })()})
     });
     body=await response.json().catch(()=>({ok:false,error:'服务器返回无法识别的数据'}));
    }catch(error){
     current=await getState();queue=Array.isArray(current.queue)?current.queue:[];
     await setStatus('offline','网络连接失败；'+queue.length+' 条已留在本机，稍后自动重试',tabId,{lastError:error.message||'网络错误'});
+    if(context)await setPageCaptureState(context.tabId,context.url,'error','采集未完成：网络连接失败，房源已留在本机待重试',item,context.epoch);
     await scheduleRetry(queue.length);
     return {ok:false,queued:queue.length};
    }
@@ -290,22 +306,26 @@ async function flush(tabId){
     await chrome.storage.local.remove('session');
     current=await getState();queue=Array.isArray(current.queue)?current.queue:[];
     await setStatus('auth_required','登录已过期；'+queue.length+' 条仍保存在本机，请重新输入 PIN',tabId);
+    if(context)await setPageCaptureState(context.tabId,context.url,'error','采集未完成：云端登录已过期，请重新连接后重试',item,context.epoch);
     await scheduleRetry(queue.length);
     return {ok:false,queued:queue.length,authRequired:true};
    }
    if(!response.ok||!body?.ok){
     current=await getState();queue=Array.isArray(current.queue)?current.queue:[];
     await setStatus('error','同步失败：'+(body?.error||'服务器错误')+'；'+queue.length+' 条仍保存在本机',tabId,{lastError:body?.error||'服务器错误'});
+    if(context)await setPageCaptureState(context.tabId,context.url,'error','采集失败：'+(body?.error||'云端保存失败'),item,context.epoch);
     await scheduleRetry(queue.length);
     return {ok:false,queued:queue.length,error:body?.error||'服务器错误'};
    }
-   await enqueueListingMedia(item,body.houseId,body.candidateId);
+   await enqueueListingMedia(item,body.houseId,body.candidateId,{tabId:item._captureTabId,url:item._captureUrl,epoch:item._captureEpoch});
    const latest=await getState(),remaining=(Array.isArray(latest.queue)?latest.queue:[]).filter(x=>!(x.queueId===item.queueId&&x.queuedAt===item.queuedAt));
    await chrome.storage.local.set({
     queue:remaining,
     lastSyncedAt:new Date().toISOString(),
     lastResult:{platformKey:body.platformKey||item.queueId,status:body.status||'saved',houseId:body.houseId||'',candidateId:body.candidateId||'',community:item.community||'',title:item.title||'',price:item.price||null,area:item.area||null}
    });
+   successfulItems.push({item,body});
+   if(context)await setPageCaptureState(context.tabId,context.url,'syncing','房源信息已保存，正在归档照片…',item,context.epoch);
    current=await getState();queue=Array.isArray(current.queue)?current.queue:[];
    const captureMessage=captureOutcomeMessage(body);
    await setStatus(queue.length?'syncing':'synced',queue.length?'已同步 '+(total-queue.length)+'/'+total+' 条，剩余 '+queue.length+' 条':captureMessage,tabId);
@@ -313,6 +333,20 @@ async function flush(tabId){
   current=await getState();queue=Array.isArray(current.queue)?current.queue:[];
   const media=queue.length?{queued:(await getState()).mediaQueue?.length||0}:await flushMediaQueue(tabId);
   await scheduleRetry(queue.length+(media.retryable||0));
+  for(const saved of successfulItems){
+   const context=capturePageContext(saved.item);
+   if(!context)continue;
+   const after=await getState(),key=listingPageIdentity(context.url);
+   const textPending=(after.queue||[]).some(x=>x._captureTabId===context.tabId&&listingPageIdentity(x._captureUrl)===key);
+   const mediaPending=(after.mediaQueue||[]).filter(x=>x.captureTabId===context.tabId&&x.capturePageKey===key);
+   if(!textPending&&!mediaPending.length){
+    await setPageCaptureState(context.tabId,context.url,'synced',captureOutcomeMessage(saved.body)+'；房源及照片已完成采集',saved.item,context.epoch);
+   }else if(mediaPending.some(x=>x.lastError)){
+    await setPageCaptureState(context.tabId,context.url,'error','房源信息已保存，但照片归档失败；可点击重新同步',saved.item,context.epoch);
+   }else{
+    await setPageCaptureState(context.tabId,context.url,'syncing','房源信息已保存，照片仍在归档…',saved.item,context.epoch);
+   }
+  }
   if(!queue.length&&!(media.queued||0)){
    const after=await getState(),message=captureOutcomeMessage(after.lastResult);
    await setStatus('synced',media.completed?message+'；另已归档 '+media.completed+' 张图片到 Drive':message,tabId);
