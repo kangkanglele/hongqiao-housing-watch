@@ -1624,10 +1624,10 @@ case 'saleSave':{
  const lastListingPrice=rawAsk?Number(rawAsk):null,salePrice=rawPrice?Number(rawPrice):null;
  const transactionDate=val('saleTransactionDate').trim(),salePriceSource=val('salePriceSource').trim();
  const evidenceType=val('saleEvidenceType'),evidenceRaw=val('saleEvidenceUrl').trim(),evidenceUrl=urlSafe(evidenceRaw),note=val('saleNote').trim();
- if(!/^\\d{4}-\\d{2}-\\d{2}$/.test(observedDate)){toast('请填写有效的确认售出日期');break}
+ if(!/^\d{4}-\d{2}-\d{2}$/.test(observedDate)){toast('请填写有效的确认售出日期');break}
  if(rawAsk&&(!(lastListingPrice>0)||!Number.isFinite(lastListingPrice))){toast('最后挂牌价必须大于0，未知可留空');break}
  if(rawPrice&&(!(salePrice>0)||!Number.isFinite(salePrice))){toast('实际成交价必须大于0，未知可留空');break}
- if(transactionDate&&!/^\\d{4}-\\d{2}-\\d{2}$/.test(transactionDate)){toast('实际成交日期格式无效');break}
+ if(transactionDate&&!/^\d{4}-\d{2}-\d{2}$/.test(transactionDate)){toast('实际成交日期格式无效');break}
  if(salePrice&&!salePriceSource&&!evidenceUrl&&!note){toast('填写实际成交价时，请补充成交价来源或可追溯依据');break}
  if(evidenceRaw&&!evidenceUrl){toast('证据链接格式无效');break}
  const previousRecord=h.saleRecord?JSON.parse(JSON.stringify(h.saleRecord)):null;
