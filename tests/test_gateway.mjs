@@ -184,7 +184,7 @@ assert.equal(snapshotPostCalls,beforeBatch+1,'a repeated batch must not create a
 const candidateDuplicate=await call('mediaAttach',{candidateId:outCandidate.candidateId,media:candidateMedia},session);
 assert.equal(candidateDuplicate.body.status,'unchanged');
 outCandidate=state.listingCandidates.find(x=>x.listingKey==='5i5j:819741515');
-assert.equal(outCandidate.media.length,1,'candidate photo retries must not duplicate media');
+assert.equal(outCandidate.media.length,2,'candidate photo retries must not duplicate media or remove the other batched photo');
 state.scopes.push({id:'S7',name:'涟源里',env:'B'});
 const nowInScope=await call('capture',{record:outsideItem},session);
 assert.equal(nowInScope.body.status,'created','adding the community to the monitored scope should promote the candidate on recapture');
