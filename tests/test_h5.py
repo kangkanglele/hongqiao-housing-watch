@@ -156,7 +156,7 @@ with sync_playwright() as pw:
     assert '涟源里' in page.locator('#overlay').inner_text()
     page.locator('#overlay button[data-close]').click()
     assert page.locator('.bh-filter-accordion .filters').is_visible(), 'filters visible by default'
-    assert page.locator('.bh-filter-accordion .chip').count() == 9, 'focus, pending visit and visited are separate filters'
+    assert page.locator('.bh-filter-accordion .chip').count() == 10, 'sold sample is a separate listing filter'
     assert page.get_by_role('button', name='待看房源').count() == 1, 'pending visit filter is distinct from focus'
     assert page.locator('.bh-listing').count() == 1, 'default list excludes hard defects and deleted records'
     assert page.locator('.photo-placeholder .photo-symbol .bh-metric-icon').count() >= 1, 'listing placeholder reuses overview house icon'
@@ -248,6 +248,35 @@ with sync_playwright() as pw:
     assert page.locator('#adminPin').count() == 0
     page.locator('#bottomNav [data-tab="settings"]').click()
     assert '已解锁' in page.locator('#root').inner_text()
+    # Marking a property sold is an explicit detail-page action; asking and actual prices stay separate.
+    page.locator('#bottomNav [data-tab="houses"]').click()
+    page.locator('.bh-listing-main').first.click()
+    assert page.locator('[data-action="saleOpen"]').count() == 1, 'unlocked detail should expose mark-sold action'
+    page.locator('[data-action="saleOpen"]').click()
+    assert page.locator('#saleObservedDate').count() == 1
+    assert page.locator('#saleLastListingPrice').input_value() == '49.5', 'last asking price should be prefilled from the listing'
+    assert page.locator('#salePrice').input_value() == '', 'actual transaction price must remain blank when unknown'
+    page.locator('#saleNote').fill('用户确认房源已售，实际成交价暂不清楚')
+    page.locator('[data-action="saleSave"]').click()
+    assert '已售样本' in page.locator('.detail-sheet').inner_text()
+    assert page.locator('[data-action="saleEdit"]').count() == 1
+    sold_state = page.evaluate("JSON.parse(localStorage.getItem('hongqiao_watch_v1_20261118'))")
+    sold_house = next(h for h in sold_state['houses'] if h['id'] == 'TJ-HQ-1001')
+    assert sold_house['saleRecord']['status'] == 'sold'
+    assert sold_house['saleRecord']['lastListingPrice'] == 49.5
+    assert sold_house['saleRecord']['salePrice'] is None, 'unknown sale price must not inherit asking price'
+    assert sold_house['saleRecord']['featureSnapshot']['community'] == '水木天成翠杨园'
+    page.locator('.detail-sheet [aria-label="关闭"]').click()
+    page.locator('[data-filter="sold"]').click()
+    assert page.locator('.bh-listing').count() == 1
+    assert '已售样本' in page.locator('.bh-listing').first.inner_text()
+    page.locator('#bottomNav [data-tab="changes"]').click()
+    page.locator('[data-market-view="sold"]').click()
+    assert '已售样本观察' in page.locator('#root').inner_text()
+    assert '水木天成翠杨园' in page.locator('.market-sold-table').inner_text()
+    assert '49.5万' in page.locator('.market-sold-table').inner_text()
+    assert '待补' in page.locator('.market-sold-table').inner_text(), 'actual transaction price remains unknown in the sample view'
+    page.locator('#bottomNav [data-tab="settings"]').click()
     page.locator('[data-action="lockCloud"]').click()
     assert page.locator('#adminPin').count() == 1
     assert not errors, errors
