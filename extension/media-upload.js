@@ -1,7 +1,7 @@
 /* Chrome MV3 media uploader. No scraping, no crawler and no credentials in source. */
 'use strict';
 self.HQMediaExtension=(()=>{
- const API='https://hongqiao-housing-watch.netlify.app/.netlify/functions/hq-api';
+ const API='https://deploy-preview-14--hongqiao-housing-watch.netlify.app/.netlify/functions/hq-api';
  const CHUNK=512*1024;
  const validUrl=value=>{
   let url;try{url=new URL(value)}catch(_){throw Error('图片地址无效')}
