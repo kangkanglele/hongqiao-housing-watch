@@ -227,7 +227,7 @@ async function flushMediaQueue(tabId,manual=false){
  }finally{mediaBusy=false;}
 }
 async function capture(record,tabId,pageUrl,epoch){
- if(!record||!['贝壳','链家','我爱我家'].includes(record.platform)||!/^\\d{8,}$/.test(String(record.platformId||'')))throw Error('仅接收贝壳、链家或我爱我家官网单套详情页');
+ if(!record||!['贝壳','链家','我爱我家'].includes(record.platform)||!/^\d{8,}$/.test(String(record.platformId||'')))throw Error('仅接收贝壳、链家或我爱我家官网单套详情页');
  const sourceUrl=pageUrl||record.url||'';
  const pageKey=listingPageIdentity(sourceUrl);
  const captureEpoch=epoch===undefined&&tabId?await currentTabEpoch(tabId):epoch;
