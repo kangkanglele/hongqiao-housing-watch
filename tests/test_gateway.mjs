@@ -159,6 +159,27 @@ outCandidate=state.listingCandidates.find(x=>x.listingKey==='5i5j:819741515');
 assert.equal(outCandidate.media.length,1);
 assert.equal(outCandidate.media[0].previewData,candidateMedia.previewData);
 assert.equal(snapshotPostCalls,beforeCandidateMedia+1,'candidate media attachment must commit one snapshot');
+const batchHouseMedia={driveFileId:'drive-batch-house-123456',mimeType:'image/jpeg',name:'room-batch.jpg',size:34567,source:'网站照片',sourceUrl:'https://image1.ljcdn.com/real-estate/batch-house.jpg',previewData:'data:image/jpeg;base64,aG91c2U='};
+const batchCandidateMedia={driveFileId:'drive-batch-candidate-123456',mimeType:'image/jpeg',name:'room-batch.jpg',size:45678,source:'网站照片',sourceUrl:'https://3dvr-cdn.5i5j.com/wateracturalSurvey/batch-candidate.jpg',previewData:'data:image/jpeg;base64,Y2FuZA=='};
+const beforeBatch=snapshotPostCalls;
+const batchAttach=await call('mediaAttachBatch',{items:[
+ {houseId:state.houses[0].id,media:batchHouseMedia},
+ {candidateId:outCandidate.candidateId,media:batchCandidateMedia}
+]},session);
+assert.equal(batchAttach.status,200);
+assert.equal(batchAttach.body.status,'added');
+assert.equal(batchAttach.body.added,2);
+assert.equal(state.houses[0].media.length,3);
+assert.equal(outCandidate.media.length,2);
+assert.equal(snapshotPostCalls,beforeBatch+1,'multiple photo references should be committed in one cloud snapshot');
+const duplicateBatch=await call('mediaAttachBatch',{items:[
+ {houseId:state.houses[0].id,media:batchHouseMedia},
+ {candidateId:outCandidate.candidateId,media:batchCandidateMedia}
+]},session);
+assert.equal(duplicateBatch.status,200);
+assert.equal(duplicateBatch.body.status,'unchanged');
+assert.equal(duplicateBatch.body.unchanged,2);
+assert.equal(snapshotPostCalls,beforeBatch+1,'a repeated batch must not create another snapshot');
 const candidateDuplicate=await call('mediaAttach',{candidateId:outCandidate.candidateId,media:candidateMedia},session);
 assert.equal(candidateDuplicate.body.status,'unchanged');
 outCandidate=state.listingCandidates.find(x=>x.listingKey==='5i5j:819741515');
@@ -169,6 +190,7 @@ assert.equal(nowInScope.body.status,'created','adding the community to the monit
 assert.equal(state.listingCandidates.length,0);
 assert.equal(state.houses[2].community,'涟源里');
 assert.equal(state.houses[2].media[0].driveFileId,candidateMedia.driveFileId,'archived candidate photos must carry into the formal house');
+assert.ok(state.houses[2].media.some(x=>x.driveFileId===batchCandidateMedia.driveFileId),'all batched candidate photos must carry into the formal house');
 assert.equal(state.houses[2].sourceImages.length,2,'source gallery URLs must carry into the formal house');
 
 // H5 now uses the exact same one-request Apps Script POST as the extension.
