@@ -18,7 +18,7 @@ function listingPageIdentity(rawUrl){
  }catch(_){return '';}
 }
 async function getState(){
- return chrome.storage.local.get(['queue','mediaQueue','mediaDone','imageCount','session','syncStatus','syncPhase','lastSyncedAt','lastCapture','lastResult','activeTabId','pageCaptureStates','tabEpochs']);
+ return chrome.storage.local.get(['queue','mediaQueue','mediaDone','imageCount','session','syncStatus','syncPhase','lastSyncedAt','lastCapture','lastResult','activeTabId','pageCaptureStates','tabEpochs','mediaProgress']);
 }
 async function reportBadge(tabId,url,pageState){
  if(!tabId)return;
@@ -111,7 +111,21 @@ async function activePageStatus(){
  const state=await getState();
  const pageState=(state.pageCaptureStates||{})[String(tab.id)];
  const epoch=Number((state.tabEpochs||{})[String(tab.id)]||0);
- return {pageIsListing:true,pageCapture:pageState?.key===key&&pageState?.epoch===epoch?pageState:null};
+ if(pageState?.key===key&&pageState?.epoch===epoch)return {pageIsListing:true,pageCapture:pageState};
+ // The popup can be opened while the page overlay is already showing progress.
+ // Recover the matching pending job if its badge state was cleared by a tab reload.
+ const textItem=(state.queue||[]).find(x=>Number(x._captureTabId)===Number(tab.id)&&listingPageIdentity(x._captureUrl)===key&&(x._captureEpoch===undefined||Number(x._captureEpoch)===epoch));
+ const mediaItems=(state.mediaQueue||[]).filter(x=>Number(x.captureTabId)===Number(tab.id)&&x.capturePageKey===key&&(x.captureEpoch===undefined||Number(x.captureEpoch)===epoch));
+ if(!textItem&&!mediaItems.length)return {pageIsListing:true,pageCapture:null};
+ const failed=(textItem&&textItem.lastError)||mediaItems.find(x=>x.lastError);
+ const item=textItem||mediaItems[0];
+ const record=cleanPageRecord(item._captureRecord||item.captureRecord||item);
+ const message=failed
+  ?'房源信息已保存，但照片同步失败：'+(failed.lastError||'请点击重新同步')
+  :textItem
+   ?'房源信息正在同步到云端…'
+   :'房源信息已保存，正在归档照片（'+mediaItems.length+'张待处理）…';
+ return {pageIsListing:true,pageCapture:{key,url:tab.url,phase:failed?'error':'syncing',message,updatedAt:new Date().toISOString(),epoch,record}};
 }
 async function setStatus(phase,message,tabId,extra={}){
  const current=await getState();
@@ -181,56 +195,141 @@ async function flushMediaQueue(tabId,manual=false){
  try{
   const state=await getState(),session=state.session;
   let queue=Array.isArray(state.mediaQueue)?state.mediaQueue:[];
-  if(!queue.length)return {ok:true,queued:0};
+  if(!queue.length)return {ok:true,queued:0,retryable:0,completed:0};
   if(!session){
    for(const item of queue){
     const context=capturePageContext(item);
     if(context)await setPageCaptureState(context.tabId,context.url,'error','照片已留在本机待传队列，当前需要重新连接云端',context.record,context.epoch);
    }
+   await setStatus('auth_required','有 '+queue.length+' 张照片留在本机待同步，请重新连接云端',tabId);
    return {ok:false,queued:queue.length,authRequired:true};
   }
-  let complete=0;
-  for(const next of [...queue]){
-   if(next.attempts>=3&&!manual)continue;
-   const live=await getState();
-   const current=(live.mediaQueue||[]).find(x=>x.queueId===next.queueId);
-   if(!current)continue;
-   const context=capturePageContext(current)|| (tabId?{tabId,url:'',epoch:undefined}:null);
-   try{
-    if(context?.url)await setPageCaptureState(context.tabId,context.url,'syncing','正在将官网图片归档到私人 Google Drive：'+(complete+1)+'/'+queue.length,context.record,context.epoch);
-    await setStatus('syncing','正在将官网图片归档到私人 Google Drive：'+(complete+1)+'/'+queue.length,tabId);
-    let uploaded=current.uploadedFile;
-    if(!uploaded){
-     uploaded=await self.HQMediaExtension.upload(current,session,pct=>{
-      if(pct===100&&context?.url)setPageCaptureState(context.tabId,context.url,'syncing','图片已传至 Drive，正在登记房源…',context.record,context.epoch);
-     });
-     const state2=await getState(),items=state2.mediaQueue||[];
-     const at=items.findIndex(x=>x.queueId===current.queueId);
-     if(at>=0){items[at].uploadedFile=uploaded;await chrome.storage.local.set({mediaQueue:items});}
-    }
-    await self.HQMediaExtension.attach(current,session,uploaded);
-    const state3=await getState(),remaining=(state3.mediaQueue||[]).filter(x=>x.queueId!==current.queueId);
-    const done=Array.isArray(state3.mediaDone)?state3.mediaDone:[];
-    if(!done.includes(current.queueId))done.push(current.queueId);
-    await chrome.storage.local.set({mediaQueue:remaining,mediaDone:done.slice(-1000)});
-    complete++;
-    await setStatus('synced','已归档 '+complete+' 张图片到 Drive，房源文本与图片分别同步成功',tabId);
-    if(context?.url)await completePageCaptureIfReady(context,'采集成功，房源信息与照片均已保存');
-   }catch(error){
-    const state2=await getState(),items=state2.mediaQueue||[];
-    const at=items.findIndex(x=>x.queueId===current.queueId);
-    if(at>=0){items[at].attempts=(items[at].attempts||0)+1;items[at].lastError=error.message||String(error);}
+  const work=queue.filter(x=>manual||(x.attempts||0)<3);
+  if(!work.length){
+   await setStatus('error','有 '+queue.length+' 张照片已达到自动重试上限，请点击「重新同步」手动重试',tabId);
+   return {ok:false,queued:queue.length,retryable:0,completed:0};
+  }
+  const workIds=new Set(work.map(x=>x.queueId));
+  const progressById=new Map(work.map(x=>[x.queueId,x.uploadedFile?100:0]));
+  let uploadedCount=work.filter(x=>!!x.uploadedFile).length;
+  let cursor=0,stopWorkers=false,writeChain=Promise.resolve(),progressChain=Promise.resolve(),lastReportedPercent=-1;
+  async function patchItem(queueId,patch){
+   writeChain=writeChain.then(async()=>{
+    const current=await getState(),items=Array.isArray(current.mediaQueue)?current.mediaQueue:[];
+    const index=items.findIndex(x=>x.queueId===queueId);
+    if(index<0)return;
+    items[index]={...items[index],...patch};
     await chrome.storage.local.set({mediaQueue:items});
-    if(/PIN 会话/.test(String(error.message||'')))await chrome.storage.local.remove('session');
-    await setStatus('error','房源文本已保存，图片留在待传队列：'+error.message,tabId);
-    if(context?.url)await setPageCaptureState(context.tabId,context.url,'error','房源信息已保存，但照片归档失败：'+(error.message||String(error)),context.record,context.epoch);
-    break;
+   });
+   await writeChain;
+  }
+  function overallPercent(){
+   let total=0;for(const value of progressById.values())total+=Number(value)||0;
+   return work.length?Math.round(total/work.length):100;
+  }
+  function progressMessage(){
+   const complete=Array.from(progressById.values()).filter(x=>x>=100).length;
+   return '正在归档官网照片：'+complete+'/'+work.length+' 张完成 · 总进度 '+overallPercent()+'%';
+  }
+  function reportProgress(context,message){
+   const percent=overallPercent();
+   const payload={phase:'uploading',total:work.length,uploaded:Array.from(progressById.values()).filter(x=>x>=100).length,attached:0,percent,message,updatedAt:new Date().toISOString()};
+   progressChain=progressChain.then(async()=>{
+    await setStatus('syncing',message,tabId,{mediaProgress:payload});
+    if(context?.url)await setPageCaptureState(context.tabId,context.url,'syncing',message,context.record,context.epoch);
+   });
+   return progressChain;
+  }
+  await reportProgress(null,'准备上传 '+work.length+' 张网站照片…');
+  async function worker(){
+   while(!stopWorkers){
+    const index=cursor++;
+    if(index>=work.length)return;
+    const queued=work[index];
+    const live=await getState();
+    const current=(live.mediaQueue||[]).find(x=>x.queueId===queued.queueId);
+    if(!current)continue;
+    const context=capturePageContext(current);
+    if(current.uploadedFile){progressById.set(current.queueId,100);continue;}
+    try{
+     const uploaded=await self.HQMediaExtension.upload(current,session,pct=>{
+      progressById.set(current.queueId,Math.max(0,Math.min(100,Number(pct)||0)));
+      const percent=overallPercent();
+      if(pct===100||percent>=lastReportedPercent+10){
+       lastReportedPercent=percent;
+       reportProgress(context,progressMessage()).catch(()=>{});
+      }
+     });
+     await patchItem(current.queueId,{uploadedFile:uploaded,lastError:''});
+     progressById.set(current.queueId,100);
+     uploadedCount++;
+     await reportProgress(context,progressMessage());
+    }catch(error){
+     const message=error.message||String(error);
+     await patchItem(current.queueId,{attempts:(current.attempts||0)+1,lastError:message});
+     if(/PIN 会话/.test(message)){
+      stopWorkers=true;
+      await chrome.storage.local.remove('session');
+     }
+     await reportProgress(context,'照片上传失败：'+message+'；其余照片继续处理…');
+    }
+   }
+  }
+  await Promise.all(Array.from({length:Math.min(2,work.length)},()=>worker()));
+  await writeChain;
+  await progressChain;
+  let latest=await getState();
+  const ready=(latest.mediaQueue||[]).filter(x=>workIds.has(x.queueId)&&x.uploadedFile);
+  let completed=0;
+  if(ready.length){
+   const context=capturePageContext(ready[0]);
+   const message='照片上传完成 '+ready.length+'/'+work.length+' 张，正在一次性登记到房源档案…';
+   const payload={phase:'attaching',total:work.length,uploaded:ready.length,attached:0,percent:100,message,updatedAt:new Date().toISOString()};
+   await setStatus('syncing',message,tabId,{mediaProgress:payload});
+   if(context?.url)await setPageCaptureState(context.tabId,context.url,'syncing',message,context.record,context.epoch);
+   try{
+    const items=ready.map(x=>({houseId:x.houseId||'',candidateId:x.candidateId||'',media:x.uploadedFile}));
+    if(typeof self.HQMediaExtension.attachBatch==='function')await self.HQMediaExtension.attachBatch(items,session);
+    else for(const item of items)await self.HQMediaExtension.attach({houseId:item.houseId,candidateId:item.candidateId},session,item.media);
+    latest=await getState();
+    const ids=new Set(ready.map(x=>x.queueId));
+    const remaining=latest.mediaQueue.filter(x=>!ids.has(x.queueId));
+    const done=Array.isArray(latest.mediaDone)?latest.mediaDone:[];
+    for(const id of ids)if(!done.includes(id))done.push(id);
+    await chrome.storage.local.set({mediaQueue:remaining,mediaDone:done.slice(-1000)});
+    completed=ready.length;
+    const contexts=new Map();
+    for(const item of ready){
+     const ctx=capturePageContext(item);
+     if(ctx?.url)contexts.set(String(ctx.tabId)+'|'+listingPageIdentity(ctx.url),ctx);
+    }
+    for(const ctx of contexts.values())await completePageCaptureIfReady(ctx,'采集成功，房源信息与照片均已保存');
+   }catch(error){
+    const message=error.message||String(error);
+    for(const item of ready){
+     await patchItem(item.queueId,{attempts:(item.attempts||0)+1,lastError:message});
+     const ctx=capturePageContext(item);
+     if(ctx?.url)await setPageCaptureState(ctx.tabId,ctx.url,'error','照片已上传 Drive，但批量登记失败；点击重新同步即可重试：'+message,ctx.record,ctx.epoch);
+    }
+    if(/PIN 会话/.test(message))await chrome.storage.local.remove('session');
    }
   }
   const end=await getState(),remaining=(end.mediaQueue||[]).length;
   const retryable=(end.mediaQueue||[]).filter(x=>(x.attempts||0)<3).length;
   await scheduleRetry(retryable+(end.queue||[]).length);
-  return {ok:remaining===0,queued:remaining,retryable,completed:complete};
+  const finalMessage=remaining
+   ?'已归档 '+completed+' 张照片，仍有 '+remaining+' 张待同步；可点击重新同步'
+   :'已成功归档 '+completed+' 张照片到 Drive，房源图片已一次性登记';
+  const finalProgress={phase:remaining?'error':'done',total:work.length,uploaded:uploadedCount,attached:completed,percent:remaining?overallPercent():100,message:finalMessage,updatedAt:new Date().toISOString()};
+  await setStatus(remaining?'error':'synced',finalMessage,tabId,{mediaProgress:finalProgress});
+  if(remaining){
+   for(const item of end.mediaQueue||[]){
+    if(!item.lastError)continue;
+    const context=capturePageContext(item);
+    if(context?.url)await setPageCaptureState(context.tabId,context.url,'error','房源信息已保存，但照片归档失败：'+item.lastError,context.record,context.epoch);
+   }
+  }
+  return {ok:remaining===0,queued:remaining,retryable,completed};
  }finally{mediaBusy=false;}
 }
 async function capture(record,tabId,pageUrl,epoch){
@@ -268,15 +367,16 @@ function captureOutcomeMessage(result){
  if(status.startsWith('outside_scope'))return '房源资料已采集完整，但小区不在当前监控目录；已转入「监控外房源」';
  return '同步成功！房源已写入云端';
 }
-async function flush(tabId){
+async function flush(tabId,manual=false){
  if(busy)return {ok:true,busy:true};
  busy=true;
  try{
   let current=await getState();
   let queue=Array.isArray(current.queue)?current.queue:[];
   if(!queue.length){
-   const m=await flushMediaQueue(tabId);
+   const m=await flushMediaQueue(tabId,manual);
    await scheduleRetry(m.retryable||0);
+   if(m.busy){const afterBusy=await getState();return {ok:true,busy:true,queued:0,mediaQueued:(afterBusy.mediaQueue||[]).length};}
    if(!m.queued){
     const after=await getState(),message=captureOutcomeMessage(after.lastResult);
     await setStatus('synced',m.completed?message+'；另已归档 '+m.completed+' 张图片到 Drive':message,tabId);
@@ -342,7 +442,8 @@ async function flush(tabId){
    await setStatus(queue.length?'syncing':'synced',queue.length?'已同步 '+(total-queue.length)+'/'+total+' 条，剩余 '+queue.length+' 条':captureMessage,tabId);
   }
   current=await getState();queue=Array.isArray(current.queue)?current.queue:[];
-  const media=queue.length?{queued:(await getState()).mediaQueue?.length||0}:await flushMediaQueue(tabId);
+  const media=queue.length?{queued:(await getState()).mediaQueue?.length||0}:await flushMediaQueue(tabId,manual);
+  if(media.busy){const afterBusy=await getState();return {ok:true,busy:true,queued:queue.length,mediaQueued:(afterBusy.mediaQueue||[]).length};}
   await scheduleRetry(queue.length+(media.retryable||0));
   for(const saved of successfulItems){
    const context=capturePageContext(saved.item);
@@ -402,9 +503,9 @@ chrome.runtime.onMessage.addListener((message,sender,reply)=>{
   if(message?.type==='AUTH')return login(String(message.pin||''));
   if(message?.type==='STATUS'){
    const current=await getState(),page=await activePageStatus();
-   return {ok:true,queued:(current.queue||[]).length,mediaQueued:(current.mediaQueue||[]).length,authed:!!current.session,status:current.syncStatus||'',phase:current.syncPhase||'idle',lastSyncedAt:current.lastSyncedAt||'',lastCapture:current.lastCapture||null,lastResult:current.lastResult||null,lastError:current.lastError||'',...page};
+   return {ok:true,queued:(current.queue||[]).length,mediaQueued:(current.mediaQueue||[]).length,authed:!!current.session,status:current.syncStatus||'',phase:current.syncPhase||'idle',lastSyncedAt:current.lastSyncedAt||'',lastCapture:current.lastCapture||null,lastResult:current.lastResult||null,lastError:current.lastError||'',mediaProgress:current.mediaProgress||null,...page};
   }
-  if(message?.type==='WAKE_SYNC')return flush(message.tabId||sender.tab?.id);
+  if(message?.type==='WAKE_SYNC')return flush(message.tabId||sender.tab?.id,true);
   if(message?.type==='SET_IMAGE_COUNT'){
    const imageCount=Number(message.value)===8?8:1;
    await chrome.storage.local.set({imageCount});return {ok:true,imageCount};
