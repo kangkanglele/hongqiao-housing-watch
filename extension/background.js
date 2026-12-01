@@ -190,7 +190,13 @@ async function flush(tabId){
     lastResult:{platformKey:body.platformKey||item.queueId,status:body.status||'saved',houseId:body.houseId||'',community:item.community||'',title:item.title||'',price:item.price||null,area:item.area||null}
    });
    current=await getState();queue=Array.isArray(current.queue)?current.queue:[];
-   await setStatus(queue.length?'syncing':'synced',queue.length?'已同步 '+(total-queue.length)+'/'+total+' 条，剩余 '+queue.length+' 条':'同步成功！房源已写入云端',tabId);
+   const savedStatus=String(body.status||'saved');
+   const captureMessage=savedStatus.startsWith('pending_')
+    ?'已保存到云端，但核心资料仍待补全；请检查页面字段后重新采集'
+    :savedStatus.startsWith('outside_scope')
+     ?'房源资料已采集完整，但小区不在当前监控目录；已转入「监控外房源」'
+     :'同步成功！房源已写入云端';
+   await setStatus(queue.length?'syncing':'synced',queue.length?'已同步 '+(total-queue.length)+'/'+total+' 条，剩余 '+queue.length+' 条':captureMessage,tabId);
   }
   current=await getState();queue=Array.isArray(current.queue)?current.queue:[];
   const media=queue.length?{queued:(await getState()).mediaQueue?.length||0}:await flushMediaQueue(tabId);
