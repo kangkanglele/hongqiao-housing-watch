@@ -718,3 +718,6 @@ body{padding-bottom:calc(100px + env(safe-area-inset-bottom,0px))!important}
 .market-sold-table{margin-top:12px;overflow-x:auto}
 .market-sold-table .main-table{min-width:980px}
 @media(max-width:720px){.market-sold-distributions{grid-template-columns:1fr}.market-sold-distribution{padding:12px}.market-sold-table .main-table{min-width:900px}}
+
+/* Modal overlays must sit above the floating mobile navigation, including long forms. */
+.shade{z-index:1100!important}
