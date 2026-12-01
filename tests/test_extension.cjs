@@ -140,6 +140,10 @@ async function send(type,rest={}){return new Promise(resolve=>chrome.runtime.onM
  assert.equal(manifest.action.default_popup,'popup.html','toolbar click must open a visible popup');
  assert.equal(manifest.version,'0.9.2');
  assert.equal(manifest.action.default_icon['16'],'icons/icon16.png');
+ for(const size of [16,32,48,128]){
+  const icon=fs.readFileSync(path.resolve(__dirname,'../extension/icons/icon'+size+'.png'));
+  assert.equal(icon.subarray(0,8).toString('hex'),'89504e470d0a1a0a','generated Chrome toolbar icons must be valid PNG files');
+ }
  const popup=fs.readFileSync(path.resolve(__dirname,'../extension/popup.html'),'utf8');
  assert.ok(popup.includes('id="statusCard"')&&popup.includes('id="pin"')&&popup.includes('id="retry"'));
  assert.ok(popup.includes('src="brand-logo.svg"'),'popup must use the current website logo');
