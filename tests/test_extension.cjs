@@ -2,7 +2,7 @@ const fs=require('node:fs');
 const vm=require('node:vm');
 const path=require('node:path');
 const assert=require('node:assert/strict');
-let data={},listeners={},alarms=new Map(),apiCalls=[],overlayMessages=[],remoteOnline=true,badge='',nextCaptureStatus='created';
+let data={},listeners={},alarms=new Map(),apiCalls=[],overlayMessages=[],remoteOnline=true,nextCaptureStatus='created',activeUrl='https://m.ke.com/tj/ershoufang/101126703003.html',badges=new Map(),holdExtract=false,resolveExtract=null,extractFails=false;
 const event=()=>({addListener(fn){this.fn=fn}});
 const chrome={
  storage:{
@@ -18,13 +18,17 @@ const chrome={
  },
  alarms:{create:async(name,options)=>alarms.set(name,options),clear:async name=>alarms.delete(name),onAlarm:event()},
  action:{
-  setBadgeText:async value=>{badge=value.text},
+  setBadgeText:async value=>{badges.set(value.tabId||'global',value.text)},
   setBadgeBackgroundColor:async()=>{},
   setTitle:async()=>{}
  },
  scripting:{
   executeScript:async options=>{
-   if(options.files?.includes('extract.js'))return [{result:{platform:'贝壳',platformId:'101126703003',url:'https://m.ke.com/tj/ershoufang/101126703003.html',community:'水木天成碧杉园',area:71.31,price:56,title:'南向一居'}}];
+   if(options.files?.includes('extract.js')){
+    if(holdExtract)return await new Promise(resolve=>{resolveExtract=()=>resolve([{result:{platform:'贝壳',platformId:'101126703003',url:activeUrl,community:'水木天成碧杉园',area:71.31,price:56,title:'南向一居'}}])});
+    if(extractFails)return [{result:{error:'页面字段读取失败'}}];
+    return [{result:{platform:'贝壳',platformId:'101126703003',url:activeUrl,community:'水木天成碧杉园',area:71.31,price:56,title:'南向一居'}}];
+   }
    return [];
   }
  },
@@ -48,12 +52,24 @@ vm.runInNewContext(fs.readFileSync(path.resolve(__dirname,'../extension/backgrou
 const sleep=ms=>new Promise(resolve=>setTimeout(resolve,ms));
 async function send(type,rest={}){return new Promise(resolve=>chrome.runtime.onMessage.fn({type,...rest},{},resolve))}
 (async()=>{
- const captured=await send('CAPTURE_ACTIVE');
+ const initialStatus=await send('STATUS');
+ assert.equal(initialStatus.pageIsListing,true);
+ assert.equal(initialStatus.pageCapture,null,'opening a listing page alone must not show a success or failure mark');
+ assert.equal(badges.get(44)||'','');
+
+ holdExtract=true;
+ const pendingCapture=send('CAPTURE_ACTIVE');
+ await sleep(10);
+ assert.equal(badges.get(44),'...','manual capture in progress must show three dots');
+ holdExtract=false;resolveExtract();
+ const captured=await pendingCapture;
  assert.equal(captured.ok,true);
  assert.equal((data.queue||[]).length,1);
  assert.equal(data.queue[0].visitStatus,'未看');
  assert.equal(data.queue[0].visitStatusExplicit,false);
  assert.equal(data.syncPhase,'auth_required');
+ assert.equal(data.pageCaptureStates['44'].phase,'error','capture without cloud authorization must not be marked as successful');
+ assert.equal(badges.get(44),'×','incomplete cloud capture must show a failure mark');
  assert.equal(apiCalls.length,0,'without PIN the listing must remain local');
  assert.ok(overlayMessages.some(x=>x.message.type==='HQ_SYNC_PROGRESS'),'page floating status should be updated');
 
@@ -63,6 +79,8 @@ async function send(type,rest={}){return new Promise(resolve=>chrome.runtime.onM
  assert.equal((data.queue||[]).length,0);
  assert.ok(data.lastSyncedAt);
  assert.equal(data.syncPhase,'synced');
+ assert.equal(data.pageCaptureStates['44'].phase,'synced');
+ assert.equal(badges.get(44),'✓','the current manually captured listing should show success only after cloud save');
  assert.equal(apiCalls.filter(x=>x.action==='capture').length,1);
  assert.ok(!alarms.size);
 
@@ -73,6 +91,7 @@ async function send(type,rest={}){return new Promise(resolve=>chrome.runtime.onM
  assert.equal(data.queue[0].visitStatusExplicit,true);
  assert.equal((data.queue||[]).length,1);
  assert.equal(data.syncPhase,'offline');
+ assert.equal(badges.get(44),'×','a failed capture/sync attempt on the current listing must show x');
  assert.ok(alarms.has('hq_failed_sync_retry'));
 
  remoteOnline=true;
@@ -91,13 +110,40 @@ async function send(type,rest={}){return new Promise(resolve=>chrome.runtime.onM
  await sleep(20);
  assert.equal((data.queue||[]).length,0);
  assert.ok(data.syncStatus.includes('监控外房源'),'a complete listing outside the watchlist must be reported separately');
- 
+ assert.equal(badges.get(44),'✓','a later successful retry should restore the success mark on the same page');
+
+ activeUrl='https://example.com/';
+ await chrome.tabs.onUpdated.fn(44,{status:'loading',url:activeUrl},{id:44,url:activeUrl});
+ await sleep(5);
+ assert.equal(badges.get(44),'','navigating away from a listing must clear its badge');
+ const away=await send('STATUS');
+ assert.equal(away.pageIsListing,false);
+ assert.equal(away.pageCapture,null);
+
+ activeUrl='https://m.ke.com/tj/ershoufang/101126703003.html';
+ await chrome.tabs.onUpdated.fn(44,{status:'loading',url:activeUrl},{id:44,url:activeUrl});
+ await chrome.tabs.onUpdated.fn(44,{status:'complete'},{id:44,url:activeUrl});
+ const revisited=await send('STATUS');
+ assert.equal(revisited.pageIsListing,true);
+ assert.equal(revisited.pageCapture,null,'revisiting a listing without clicking capture must not display a mark');
+ assert.equal(badges.get(44)||'','');
+
+ extractFails=true;
+ const failed=await send('CAPTURE_ACTIVE');
+ assert.equal(failed.ok,false);
+ assert.equal(badges.get(44),'×','an extraction failure on a listing page must show x');
+ extractFails=false;
+
  const manifest=JSON.parse(fs.readFileSync(path.resolve(__dirname,'../extension/manifest.json'),'utf8'));
  assert.equal(manifest.action.default_popup,'popup.html','toolbar click must open a visible popup');
+ assert.equal(manifest.version,'0.9.2');
+ assert.equal(manifest.action.default_icon['16'],'icons/icon16.png');
  const popup=fs.readFileSync(path.resolve(__dirname,'../extension/popup.html'),'utf8');
  assert.ok(popup.includes('id="statusCard"')&&popup.includes('id="pin"')&&popup.includes('id="retry"'));
+ assert.ok(popup.includes('src="brand-logo.svg"'),'popup must use the current website logo');
  assert.ok(popup.includes('id="visitStatus"')&&popup.includes('采集并加入房源'),'popup must allow selecting the visit status before capture');
  const overlay=fs.readFileSync(path.resolve(__dirname,'../extension/status-overlay.js'),'utf8');
  assert.ok(overlay.includes('HQ_SYNC_PROGRESS')&&overlay.includes('position:fixed'));
+ assert.ok(overlay.includes("?'...':phase==='synced'?'✓':phase==='error'?'×'"),'page overlay must use ... / check / x marks');
  console.log('PASS extension: popup UI, click-to-capture, PIN login, floating page status, local queue, offline retry and cloud sync');
 })().catch(error=>{console.error(error);process.exit(1)});
