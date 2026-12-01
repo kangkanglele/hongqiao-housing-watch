@@ -170,6 +170,7 @@ assert.equal(batchAttach.status,200);
 assert.equal(batchAttach.body.status,'added');
 assert.equal(batchAttach.body.added,2);
 assert.equal(state.houses[0].media.length,3);
+outCandidate=state.listingCandidates.find(x=>x.listingKey==='5i5j:819741515');
 assert.equal(outCandidate.media.length,2);
 assert.equal(snapshotPostCalls,beforeBatch+1,'multiple photo references should be committed in one cloud snapshot');
 const duplicateBatch=await call('mediaAttachBatch',{items:[
