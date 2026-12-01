@@ -47,7 +47,7 @@ const fetch=async(url,options)=>{
  if(body.action==='capture'){const status=nextCaptureStatus;nextCaptureStatus='created';return {ok:true,status:200,json:async()=>({ok:true,platformKey:'ke:101126703003',status,houseId:'TJ-HQ-0001',candidateId:status.startsWith('pending_')?'PENDING-KE-101126703003':undefined})};}
  throw Error('unexpected action '+body.action);
 };
-const context={chrome,fetch,Date,Set,Array,Promise,console,Error,JSON,Math,String,Number};
+const context={chrome,fetch,Date,Set,Array,Promise,console,Error,JSON,Math,String,Number,URL};
 context.self=context;
 context.importScripts=(...files)=>{for(const file of files)vm.runInNewContext(fs.readFileSync(path.resolve(__dirname,'../extension',file),'utf8'),context)};
 vm.runInNewContext(fs.readFileSync(path.resolve(__dirname,'../extension/background.js'),'utf8'),context);
