@@ -2,7 +2,7 @@
 'use strict';
 self.HQMediaExtension=(()=>{
  const API='https://deploy-preview-14--hongqiao-housing-watch.netlify.app/.netlify/functions/hq-api';
- const CHUNK=512*1024;
+ const CHUNK=2*1024*1024;
  const validUrl=value=>{
   let url;try{url=new URL(value)}catch(_){throw Error('图片地址无效')}
   const host=url.hostname.toLowerCase();
@@ -61,9 +61,10 @@ self.HQMediaExtension=(()=>{
   const name='listing-'+String(item.platformId||'').replace(/[^0-9]/g,'')+'-'+String(item.index+1)+'.'+(mime==='image/png'?'png':mime==='image/webp'?'webp':'jpg');
   const previewData=await preview(blob);
   const start=await post(session,'mediaStart',{name,mimeType:mime,size:blob.size,listingKey:item.listingKey});
+  const chunkSize=Math.min(CHUNK,Math.max(262144,Number(start.chunkSize)||CHUNK));
   let offset=0;
   while(offset<blob.size){
-   const length=Math.min(CHUNK,blob.size-offset);
+   const length=Math.min(chunkSize,blob.size-offset);
    const data=await base64(blob.slice(offset,offset+length));
    let part,attempt=0;
    while(true){
@@ -81,5 +82,10 @@ self.HQMediaExtension=(()=>{
  async function attach(item,session,file){
   return post(session,'mediaAttach',{houseId:item.houseId||'',candidateId:item.candidateId||'',media:file});
  }
- return {upload,attach,validUrl,post};
+ async function attachBatch(items,session){
+  if(!Array.isArray(items)||!items.length)return {ok:true,added:0,unchanged:0};
+  if(items.length>12)throw Error('单次最多登记12张照片');
+  return post(session,'mediaAttachBatch',{items});
+ }
+ return {upload,attach,attachBatch,validUrl,post};
 })();
