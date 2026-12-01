@@ -14,7 +14,7 @@
  </div>
  <span id="connection" class="connection">检查中</span>
 </header>
-<section class="status-card" id="statusCard" data-phase="idle">
+<section class="status-card" id="statusCard" data-phase="idle" role="status" aria-live="polite" aria-atomic="true">
  <div class="status-icon" id="statusIcon" aria-hidden="true" hidden></div>
  <div class="status-copy"><strong id="statusTitle">准备采集</strong><p id="statusMessage">选择看房属性，再点击采集</p></div>
 </section>
@@ -37,7 +37,7 @@
      <option value="1">主图：保存1张</option>
      <option value="8">相册：最多保存8张</option>
    </select>
-   <button id="recapture" class="primary" disabled>采集并加入房源</button>
+   <button id="recapture" class="primary" type="button" disabled>采集并加入房源</button>
  </div>
  <p class="hint">只有成功存入私人 Google Drive 的照片才算归档。下载受网站限制时，会保留房源图片地址并提示失败。</p>
 </section>
