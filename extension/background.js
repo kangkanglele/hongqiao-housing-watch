@@ -282,36 +282,40 @@ async function flushMediaQueue(tabId,manual=false){
   const ready=(latest.mediaQueue||[]).filter(x=>workIds.has(x.queueId)&&x.uploadedFile);
   let completed=0;
   if(ready.length){
-   const context=capturePageContext(ready[0]);
-   const message='照片上传完成 '+ready.length+'/'+work.length+' 张，正在一次性登记到房源档案…';
-   const payload={phase:'attaching',total:work.length,uploaded:ready.length,attached:0,percent:100,message,updatedAt:new Date().toISOString()};
-   await setStatus('syncing',message,tabId,{mediaProgress:payload});
-   if(context?.url)await setPageCaptureState(context.tabId,context.url,'syncing',message,context.record,context.epoch);
-   try{
-    const items=ready.map(x=>({houseId:x.houseId||'',candidateId:x.candidateId||'',media:x.uploadedFile}));
-    if(typeof self.HQMediaExtension.attachBatch==='function')await self.HQMediaExtension.attachBatch(items,session);
-    else for(const item of items)await self.HQMediaExtension.attach({houseId:item.houseId,candidateId:item.candidateId},session,item.media);
-    latest=await getState();
-    const ids=new Set(ready.map(x=>x.queueId));
-    const remaining=latest.mediaQueue.filter(x=>!ids.has(x.queueId));
-    const done=Array.isArray(latest.mediaDone)?latest.mediaDone:[];
-    for(const id of ids)if(!done.includes(id))done.push(id);
-    await chrome.storage.local.set({mediaQueue:remaining,mediaDone:done.slice(-1000)});
-    completed=ready.length;
-    const contexts=new Map();
-    for(const item of ready){
-     const ctx=capturePageContext(item);
-     if(ctx?.url)contexts.set(String(ctx.tabId)+'|'+listingPageIdentity(ctx.url),ctx);
+   for(let offset=0;offset<ready.length;offset+=12){
+    const batch=ready.slice(offset,offset+12);
+    const context=capturePageContext(batch[0]);
+    const message='照片上传完成 '+ready.length+'/'+work.length+' 张，正在一次性登记到房源档案…';
+    const payload={phase:'attaching',total:work.length,uploaded:ready.length,attached:completed,percent:100,message,updatedAt:new Date().toISOString()};
+    await setStatus('syncing',message,tabId,{mediaProgress:payload});
+    if(context?.url)await setPageCaptureState(context.tabId,context.url,'syncing',message,context.record,context.epoch);
+    try{
+     const items=batch.map(x=>({houseId:x.houseId||'',candidateId:x.candidateId||'',media:x.uploadedFile}));
+     if(typeof self.HQMediaExtension.attachBatch==='function')await self.HQMediaExtension.attachBatch(items,session);
+     else for(const item of items)await self.HQMediaExtension.attach({houseId:item.houseId,candidateId:item.candidateId},session,item.media);
+     latest=await getState();
+     const ids=new Set(batch.map(x=>x.queueId));
+     const remainingItems=(latest.mediaQueue||[]).filter(x=>!ids.has(x.queueId));
+     const done=Array.isArray(latest.mediaDone)?latest.mediaDone:[];
+     for(const id of ids)if(!done.includes(id))done.push(id);
+     await chrome.storage.local.set({mediaQueue:remainingItems,mediaDone:done.slice(-1000)});
+     completed+=batch.length;
+     const contexts=new Map();
+     for(const item of batch){
+      const ctx=capturePageContext(item);
+      if(ctx?.url)contexts.set(String(ctx.tabId)+'|'+listingPageIdentity(ctx.url),ctx);
+     }
+     for(const ctx of contexts.values())await completePageCaptureIfReady(ctx,'采集成功，房源信息与照片均已保存');
+    }catch(error){
+     const message=error.message||String(error);
+     for(const item of batch){
+      await patchItem(item.queueId,{attempts:(item.attempts||0)+1,lastError:message});
+      const ctx=capturePageContext(item);
+      if(ctx?.url)await setPageCaptureState(ctx.tabId,ctx.url,'error','照片已上传 Drive，但批量登记失败；点击重新同步即可重试：'+message,ctx.record,ctx.epoch);
+     }
+     if(/PIN 会话/.test(message))await chrome.storage.local.remove('session');
+     break;
     }
-    for(const ctx of contexts.values())await completePageCaptureIfReady(ctx,'采集成功，房源信息与照片均已保存');
-   }catch(error){
-    const message=error.message||String(error);
-    for(const item of ready){
-     await patchItem(item.queueId,{attempts:(item.attempts||0)+1,lastError:message});
-     const ctx=capturePageContext(item);
-     if(ctx?.url)await setPageCaptureState(ctx.tabId,ctx.url,'error','照片已上传 Drive，但批量登记失败；点击重新同步即可重试：'+message,ctx.record,ctx.epoch);
-    }
-    if(/PIN 会话/.test(message))await chrome.storage.local.remove('session');
    }
   }
   const end=await getState(),remaining=(end.mediaQueue||[]).length;
