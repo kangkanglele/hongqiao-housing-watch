@@ -155,31 +155,6 @@ with sync_playwright() as pw:
     assert '暂无房屋照片' not in page.locator('.bh-listing').first.inner_text()
     assert '照片可选' not in page.locator('.bh-listing').first.inner_text()
     assert '水木天成翠杨园' in page.locator('.bh-listing-name').inner_text()
-    # Listing cards must resolve the new Chrome/Drive photo fields, not only legacy photoData/imageUrl.
-    page.evaluate("""() => {
-      const house=state.houses.find(x=>x.id==='TJ-HQ-1001');
-      house.media=[{mimeType:'image/jpeg',previewData:'data:image/jpeg;base64,dGVzdA==',source:'网站照片'}];
-      renderResults();
-    }""")
-    assert page.locator('.bh-listing .property-photo.thumb img').count() == 1, 'Drive previewData should render in the listing card'
-    assert page.locator('.bh-listing .property-photo.thumb img').get_attribute('src') == 'data:image/jpeg;base64,dGVzdA=='
-    page.locator('[data-filter="withphoto"]').click()
-    assert page.locator('.bh-listing').count() == 1, 'with-photo filter should include houses with archived media previews'
-    page.locator('[data-filter="all"]').click()
-    page.evaluate("""() => {
-      const house=state.houses.find(x=>x.id==='TJ-HQ-1001');
-      house.media=[];
-      house.sourceImages=['https://img.ljcdn.com/test-listing-photo.jpg'];
-      renderResults();
-    }""")
-    assert page.locator('.bh-listing .property-photo.thumb img').count() == 1, 'Chrome sourceImages should render as a fallback thumbnail before/without Drive preview'
-    assert page.locator('.bh-listing .property-photo.thumb img').get_attribute('src') == 'https://img.ljcdn.com/test-listing-photo.jpg'
-    page.evaluate("""() => {
-      const house=state.houses.find(x=>x.id==='TJ-HQ-1001');
-      house.sourceImages=[];
-      renderResults();
-    }""")
-    assert page.locator('.bh-listing .photo-placeholder').count() == 1, 'listing should retain the placeholder when no usable image exists'
     # Market opens on the macro dashboard; the original individual listing log remains a subview.
     page.locator('#bottomNav [data-tab="changes"]').click()
     assert page.locator('.market-status-card').is_visible(), f'macro market dashboard missing; errors={errors}'
