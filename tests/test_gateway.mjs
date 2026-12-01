@@ -84,6 +84,26 @@ assert.equal(state.houses[1].area,70.2);
 assert.equal(state.listingCandidates.length,0,'promoted candidate must leave the pending list');
 assert.equal(state.linkLedger.find(x=>x.key==='5i5j:819644244').houseId,state.houses[1].id);
 assert.equal(snapshotPostCalls,5,'candidate promotion must commit one snapshot');
+
+// A complete listing outside the configured community watchlist is not an
+// incomplete candidate and must not be silently promoted into the house list.
+const outsideItem={...item,platform:'我爱我家',platformId:'819741515',
+ url:'https://m.5i5j.com/tj/ershoufang/819741515.html',community:'涟源里',
+ title:'急卖，南北通透大两居室 不到顶 有车位 随时看房',
+ price:65,area:71.32,rooms:'2室1厅',floorBand:'高楼层/6层',orientation:'南北',
+ images:['https://3dvr-cdn.5i5j.com/wateracturalSurvey/1755520460186.jpg','https://3dvr-cdn.5i5j.com/wateracturalSurvey/1755520469855.jpg']};
+const outside=await call('capture',{record:outsideItem},session);
+assert.equal(outside.body.status,'outside_scope_created');
+assert.equal(state.houses.length,2,'out-of-scope listing must not enter the monitored house list');
+assert.equal(state.listingCandidates.length,1);
+assert.equal(state.listingCandidates[0].community,'涟源里');
+assert.equal(state.listingCandidates[0].candidateStatus,'outside_scope');
+assert.equal(state.listingCandidates[0].sourceImages.length,2,'captured gallery URLs must be retained on the candidate');
+assert.equal(state.linkLedger.find(x=>x.key==='5i5j:819741515').status,'outside_scope');
+const beforeOutsideRepeat=snapshotPostCalls;
+const outsideRepeat=await call('capture',{record:outsideItem},session);
+assert.equal(outsideRepeat.body.status,'outside_scope_unchanged');
+assert.equal(snapshotPostCalls,beforeOutsideRepeat,'unchanged out-of-scope recapture must not write a new snapshot');
 const thirdParty=await call('capture',{record:{...item,url:'https://anjuke.com/tj/ershoufang/101126703003.html'}},session);assert.equal(thirdParty.status,502);assert.equal(state.houses.length,2);
 const opts=await handler(new Request(root,{method:'OPTIONS',headers:{origin:'chrome-extension://abcdefgh'}}));assert.equal(opts.status,204);
 assert.equal(snapshotPostCalls,5,'each successful mutation must be one Apps Script POST');
