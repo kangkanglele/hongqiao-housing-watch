@@ -256,6 +256,10 @@ async function capture(record,tabId,pageUrl,epoch){
  if(pageKey)await setPageCaptureState(tabId,sourceUrl,'syncing','已识别当前房源，正在保存云端…',publicRecord,captureEpoch);
  await setStatus('queued','房源已安全暂存，正在同步云端…',tabId);
  const result=await flush(tabId);
+ // 房源文字写入成功但相册一张也没识别到时，不能误报为完整采集成功。
+ if(pageKey&&(!Array.isArray(record.images)||record.images.length===0)&&result.ok){
+  await setPageCaptureState(tabId,sourceUrl,'error','房源信息已同步，但未识别到相册图片；请检查官网图片提取',publicRecord,captureEpoch);
+ }
  return {ok:true,queued:(await getState()).queue?.length||0,authed:true,...result};
 }
 function captureOutcomeMessage(result){
