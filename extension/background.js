@@ -54,15 +54,17 @@ async function login(pin){
 }
 
 const imageQueueKey=(item)=>String(item.listingKey||'')+'|'+String(item.imageUrl||'');
-async function enqueueListingMedia(record,houseId){
- if(!houseId||!/^TJ-HQ-\d+$/.test(houseId))return;
+async function enqueueListingMedia(record,houseId,candidateId){
+ const validHouse=/^TJ-HQ-\d+$/.test(String(houseId||''));
+ const validCandidate=/^PENDING-(?:5I5J-|KE-)\d{8,}$/.test(String(candidateId||''));
+ if(!validHouse&&!validCandidate)return;
  const state=await getState(),count=Number(state.imageCount)===8?8:1;
  const urls=Array.isArray(record.images)?record.images.slice(0,count):[];
  const pending=Array.isArray(state.mediaQueue)?state.mediaQueue:[],
        done=new Set(Array.isArray(state.mediaDone)?state.mediaDone:[]);
  const listingKey=(record.platform==='我爱我家'?'5i5j:':'ke:')+record.platformId;
  for(let i=0;i<urls.length;i++){
-  const item={imageUrl:urls[i],index:i,houseId,listingKey,platformId:record.platformId};
+  const item={imageUrl:urls[i],index:i,houseId:validHouse?houseId:'',candidateId:validCandidate?candidateId:'',listingKey,platformId:record.platformId};
   item.queueId=imageQueueKey(item);item.attempts=0;
   if(!done.has(item.queueId)&&!pending.some(x=>x.queueId===item.queueId))pending.push(item);
  }
@@ -182,7 +184,7 @@ async function flush(tabId){
     await scheduleRetry(queue.length);
     return {ok:false,queued:queue.length,error:body?.error||'服务器错误'};
    }
-   await enqueueListingMedia(item,body.houseId);
+   await enqueueListingMedia(item,body.houseId,body.candidateId);
    const latest=await getState(),remaining=(Array.isArray(latest.queue)?latest.queue:[]).filter(x=>!(x.queueId===item.queueId&&x.queuedAt===item.queuedAt));
    await chrome.storage.local.set({
     queue:remaining,
