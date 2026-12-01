@@ -1005,9 +1005,10 @@ function showOutOfScopeCandidates(){
 }
 function renderHouses(){
  const houses=state.houses.filter(h=>!h.deletedAt);
- const qualified=houses.filter(h=>!issue(h).length);
- const focus=houses.filter(h=>h.stage==='重点关注');
- const toVisit=houses.filter(h=>visitStateOf(h)==='看房');
+ const activeHouses=houses.filter(h=>h.saleRecord?.status!=='sold');
+ const qualified=activeHouses.filter(h=>!issue(h).length);
+ const focus=activeHouses.filter(h=>h.stage==='重点关注');
+ const toVisit=activeHouses.filter(h=>visitStateOf(h)==='看房');
  const archived=state.houses.filter(h=>h.deletedAt).length;
  const communities=Array.from(new Set(houses.map(h=>h.community).filter(Boolean))).sort();
  const pending=pendingCandidatesForOverview();
