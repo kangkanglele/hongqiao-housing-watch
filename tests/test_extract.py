@@ -47,4 +47,42 @@ with sync_playwright() as pw:
  assert all('floorPlan' not in image for image in five['images']),five
  print('PASS extract: 5i5j mobile community, price-before-label and linked gallery originals')
  page.close()
+
+ # 819644244 uses the legacy image2a.5i5j.com/scm/HOUSE_CUSTOMER gallery,
+ # not the newer 3dvr-cdn/wateracturalSurvey URL shape. Its anchor hrefs are HTTP.
+ title='西沽街·水木天成翠杨园·3室·2卫，园中园超大跃层'
+ photo_names=[
+  '450bf787c7ac4c268d8440afdbc8bd2f.jpg',
+  '1d6cda66af9d4d2e94519d17bc9558aa.jpg',
+  '6104d71bf810449ab9db4808e0c0ebfb.jpg',
+  '619b23ed5f8647a79af79090d01cd7de.jpg',
+  '0038cbe054f84f53b8fa5d636648b9ff.jpg',
+  '06353e5f555b40d7a70edc87a9f2affd.jpg',
+  '55f05df0ec06466eabb20b9d1f1e33b4.jpg',
+  '46ab3f6e3e2d484fa7aa5d6f3587f3e0.jpg',
+  'eff60093dfed40c3a3d8beab79da9222.jpg',
+  'a873e35de4e34be4ae49f77eb0987a5f.jpg'
+ ]
+ gallery=''.join(
+  f'<a href="http://image2a.5i5j.com/scm/HOUSE_CUSTOMER/{name}"><img alt="{title}二手房" src="{name}"></a>'
+  for name in photo_names
+ )
+ gallery+=f'<a href="http://image2a.5i5j.com/bdir/layout/187cafe5d0ad4bf0b4b15e3e0d8d5ea1.jpg"><img alt="{title}二手房" src="187cafe5d0ad4bf0b4b15e3e0d8d5ea1.jpg"></a>'
+ gallery+='<a href="http://evil.example/scm/HOUSE_CUSTOMER/not-ours.jpg"><img alt="推荐房源" src="not-ours.jpg"></a>'
+ actual_html=f'''<!doctype html><html><head><title>水木天成翠杨园二手房</title></head><body>
+ <h1>{title}</h1><div class="gallery">{gallery}</div>
+ <p>122万</p><p>售价</p><p>3室2厅2卫</p><p>114.46㎡</p>
+ <p>楼层高楼层/5层</p><p>朝向南北</p><p>装修精装</p>
+ <a href="https://m.5i5j.com/tj/xiaoqu/360442.html">小区水木天成翠杨园</a>
+ </body></html>'''
+ page=b.new_page();page.set_content(actual_html)
+ actual=page.evaluate(src.replace('const loc=location.href;', 'const loc='+json.dumps('https://m.5i5j.com/tj/ershoufang/819644244.html?said=TEST')+';'))
+ assert actual['platform']=='我爱我家' and actual['platformId']=='819644244',actual
+ assert actual['community']=='水木天成翠杨园',actual
+ assert actual['price']==122 and actual['area']==114.46 and actual['rooms']=='3室2厅',actual
+ assert len(actual['images'])==11,actual
+ assert all(x.startswith('http://image2a.5i5j.com/') for x in actual['images']),actual
+ assert all('evil.example' not in x for x in actual['images']),actual
+ print('PASS extract: 819644244 legacy image2a gallery extracts 11 official image links')
+ page.close()
  b.close()
