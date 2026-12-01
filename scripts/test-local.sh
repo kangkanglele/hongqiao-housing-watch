@@ -34,6 +34,7 @@ if command -v node >/dev/null 2>&1; then
 
   echo "==> Chrome extension popup and sync simulation"
   node tests/test_extension.cjs
+  node tests/test_popup_feedback.cjs
 
   echo "==> Draft Drive media and listing-image tests (offline)"
   node tests/test_media_draft.cjs
