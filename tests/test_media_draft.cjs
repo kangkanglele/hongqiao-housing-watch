@@ -130,8 +130,8 @@ run('site/media-client.js',context);
  run('extension/media-upload.js',extensionContext);
  const mediaApi=extensionContext.self.HQMediaExtension;
  assert.equal(mediaApi.validUrl('http://image2a.5i5j.com/scm/HOUSE_CUSTOMER/room.jpg'),'http://image2a.5i5j.com/scm/HOUSE_CUSTOMER/room.jpg','only the exact legacy 5i5j image CDN path may use HTTP');
- assert.throws(()=>mediaApi.validUrl('http://evil.example/scm/HOUSE_CUSTOMER/room.jpg'),'non-5i5j HTTP image hosts must be rejected');
- assert.throws(()=>mediaApi.validUrl('http://image2a.5i5j.com/other/path.jpg'),'unrelated paths on the legacy CDN must be rejected');
+ assert.throws(()=>mediaApi.validUrl('http://evil.example/scm/HOUSE_CUSTOMER/room.jpg'),/图片不属于允许的官方网站 CDN/);
+ assert.throws(()=>mediaApi.validUrl('http://image2a.5i5j.com/other/path.jpg'),/图片不属于允许的官方网站 CDN/);
  const legacyArchived=await mediaApi.upload(
   {imageUrl:'http://image2a.5i5j.com/scm/HOUSE_CUSTOMER/legacy.jpg',platformId:'819644244',index:0,listingKey:'5i5j:819644244'},
   'fake-extension-session'
