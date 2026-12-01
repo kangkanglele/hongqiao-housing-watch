@@ -96,11 +96,14 @@ function extractListingFromCurrentPage(){
  const takeImage=(raw)=>{
    if(!raw||typeof raw!=='string')return;
    let addr;try{addr=new URL(raw,location.href);}catch(_){return;}
-   if(addr.protocol!=='https:')return;
-   // 5i5j 的 img[src] 常是相对占位文件名；真实原图从相册 a[href] 读取，避免拼出详情页下的伪图片地址。
-   if(platform==='我爱我家'&&!/^https:\/\//i.test(raw)&&!String(raw).startsWith('//'))return;
    const imageHost=addr.hostname.toLowerCase();
-   if(!(/(^|\.)(ljcdn\.com|ke\.com|lianjia\.com|5i5j\.com)$/.test(imageHost)))return;
+   // 5i5j 的旧版手机详情页把原图链接放在 image2a.5i5j.com 的 HTTP anchor 中。
+   // 只对这个精确 CDN 和官方相册路径开放 HTTP；其他图片仍必须 HTTPS。
+   const legacy5i5jHttp=platform==='我爱我家'&&addr.protocol==='http:'&&imageHost==='image2a.5i5j.com'&&/^\/(?:scm\/HOUSE_CUSTOMER|bdir\/layout)\//i.test(addr.pathname);
+   if(addr.protocol!=='https:'&&!legacy5i5jHttp)return;
+   // 5i5j 的 img[src] 常是相对占位文件名；只使用完整原图链接，避免拼出详情页下的伪图片地址。
+   if(platform==='我爱我家'&&!/^https?:\/\//i.test(raw)&&!String(raw).startsWith('//'))return;
+   if(!/(^|\.)(ljcdn\.com|ke\.com|lianjia\.com|5i5j\.com)$/.test(imageHost))return;
    if(/(avatar|agent|broker|logo|qrcode|qr_code|map|sprite|icon|captcha)/i.test(addr.pathname))return;
    if(platform==='我爱我家'&&/(?:^|\/)floorPlan\.(?:jpe?g|png|webp)$/i.test(addr.pathname))return;
    const value=addr.toString().slice(0,1000);
@@ -117,8 +120,19 @@ function extractListingFromCurrentPage(){
  // 优先收集相册原图链接，并跳过 floorPlan 户型图，避免把户型图当成列表封面。
  if(platform==='我爱我家'){
   try{
-   const links=Array.from(document.querySelectorAll('a[href*="/wateracturalSurvey/"]'));
-   for(const link of links)takeImage(link.getAttribute('href')||link.href||'');
+   const links=Array.from(document.querySelectorAll(
+    'a[href*="/wateracturalSurvey/"],a[href*="image2a.5i5j.com/scm/HOUSE_CUSTOMER/"],a[href*="image2a.5i5j.com/bdir/layout/"]'
+   ));
+   const listingHeading=clean(document.querySelector('h1')?.innerText||title);
+   for(const link of links){
+    const href=link.getAttribute('href')||link.href||'';
+    // 老版 image2a 相册的图片 alt 与当前详情标题一致；借此排除页面其他模块的图片链接。
+    if(href.includes('image2a.5i5j.com')){
+     const alt=clean(link.querySelector('img')?.getAttribute('alt')||'');
+     if(alt&&listingHeading&&!alt.includes(listingHeading)&&!listingHeading.includes(alt))continue;
+    }
+    takeImage(href);
+   }
   }catch(_){}
  }
  const imgs=new Set();
