@@ -463,6 +463,11 @@ input[type="checkbox"],input[type="radio"]{accent-color:#111111!important}
 .hq-pending-modal-list{max-height:55dvh;overflow-y:auto;margin-top:14px}
 .hq-pending-modal-list .quarantine-item:first-child{border-top:0}
 .hq-pending-modal-list .quarantine-item{gap:12px}
+.hq-candidate-row{display:flex;align-items:center;gap:11px;min-width:0}
+.hq-candidate-thumb{width:68px;height:68px;flex:0 0 68px;border-radius:10px;overflow:hidden;background:#f1f1f1;display:grid;place-items:center;color:#888;font-size:10px}
+.hq-candidate-thumb img{width:100%;height:100%;object-fit:cover}
+.hq-candidate-info{min-width:0;display:flex;flex-direction:column;gap:4px}
+.hq-candidate-info strong{overflow-wrap:anywhere}
 .hq-pending-modal-list a{color:#333;text-decoration:underline;text-underline-offset:2px}
 
 /* Keep upload progress flush to the page's right-hand header margin. */
