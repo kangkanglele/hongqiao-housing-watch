@@ -141,7 +141,7 @@ $('#retry').addEventListener('click',async()=>{
    const after=await chrome.runtime.sendMessage({type:'STATUS'});
    if(result?.busy){
     retryMessage='已有同步任务正在运行，请稍候；当前队列不会重复提交。';
-    retryMessagePhase='syncing';
+    retryMessagePhase='';
    }else if(!result?.ok){
     retryMessage=result?.error||after?.status||'同步未完成，待同步内容仍保留在本机。';
     retryMessagePhase='error';
