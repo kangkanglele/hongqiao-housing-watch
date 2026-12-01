@@ -2,7 +2,7 @@ const fs=require('node:fs');
 const vm=require('node:vm');
 const path=require('node:path');
 const assert=require('node:assert/strict');
-let data={},listeners={},alarms=new Map(),apiCalls=[],overlayMessages=[],remoteOnline=true,nextCaptureStatus='created',activeUrl='https://m.ke.com/tj/ershoufang/101126703003.html',badges=new Map(),holdExtract=false,resolveExtract=null,extractFails=false;
+let data={},listeners={},alarms=new Map(),apiCalls=[],overlayMessages=[],remoteOnline=true,nextCaptureStatus='created',activeUrl='https://m.ke.com/tj/ershoufang/101126703003.html',badges=new Map(),holdExtract=false,resolveExtract=null,extractFails=false,mediaAttachBatches=[],activeUploads=0,maxActiveUploads=0;
 const event=()=>({addListener(fn){this.fn=fn}});
 const chrome={
  storage:{
@@ -52,8 +52,15 @@ context.self=context;
 context.importScripts=(...files)=>{for(const file of files)vm.runInNewContext(fs.readFileSync(path.resolve(__dirname,'../extension',file),'utf8'),context)};
 vm.runInNewContext(fs.readFileSync(path.resolve(__dirname,'../extension/background.js'),'utf8'),context);
 context.self.HQMediaExtension={
- upload:async item=>({driveFileId:'mock-drive-file-123456',name:'mock.jpg',mimeType:'image/jpeg',size:123,sourceUrl:item.imageUrl}),
- attach:async()=>({ok:true,status:'added'})
+ upload:async(item,session,onProgress)=>{
+  activeUploads++;maxActiveUploads=Math.max(maxActiveUploads,activeUploads);
+  onProgress?.(100);
+  await sleep(10);
+  activeUploads--;
+  return {driveFileId:'mock-drive-file-'+String(item.queueId).replace(/[^a-z0-9]/gi,'').slice(-16).padStart(16,'0'),name:'mock.jpg',mimeType:'image/jpeg',size:123,sourceUrl:item.imageUrl};
+ },
+ attach:async()=>({ok:true,status:'added'}),
+ attachBatch:async items=>{mediaAttachBatches.push(items);return {ok:true,status:'added',added:items.length};}
 };
 const sleep=ms=>new Promise(resolve=>setTimeout(resolve,ms));
 async function send(type,rest={}){return new Promise(resolve=>chrome.runtime.onMessage.fn({type,...rest},{},resolve))}
@@ -88,6 +95,9 @@ async function send(type,rest={}){return new Promise(resolve=>chrome.runtime.onM
  assert.equal(data.pageCaptureStates['44'].phase,'synced');
  assert.equal(badges.get(44),'✓','the current manually captured listing should show success only after cloud save');
  assert.equal(apiCalls.filter(x=>x.action==='capture').length,1);
+ assert.equal((data.mediaQueue||[]).length,0,'the first photo should be removed after batch registration');
+ assert.equal(mediaAttachBatches.length,1,'one listing photo should be registered in one batch');
+ assert.equal(mediaAttachBatches[0].length,1);
  assert.ok(!alarms.size);
 
  remoteOnline=false;
@@ -118,6 +128,31 @@ async function send(type,rest={}){return new Promise(resolve=>chrome.runtime.onM
  assert.ok(data.syncStatus.includes('监控外房源'),'a complete listing outside the watchlist must be reported separately');
  assert.equal(badges.get(44),'✓','a later successful retry should restore the success mark on the same page');
 
+ // Recover the popup's current listing state from the pending queue even if its page badge state is stale.
+ data.pageCaptureStates['44']={key:'stale:listing',phase:'idle',epoch:0};
+ data.mediaQueue=Array.from({length:5},(_,i)=>({
+  queueId:'batch-photo-'+i,listingKey:'ke:101126703003',platformId:'101126703003',
+  imageUrl:'https://image1.ljcdn.com/real-estate/room-'+i+'.jpg',
+  houseId:'TJ-HQ-0001',candidateId:'',captureTabId:44,
+  pageUrl:activeUrl,capturePageKey:'贝壳:101126703003',captureEpoch:0,
+  captureRecord:{platform:'贝壳',platformId:'101126703003',url:activeUrl,title:'南向一居'},
+  attempts:i===0?3:0
+ }));
+ const recovered=await send('STATUS');
+ assert.equal(recovered.pageCapture.phase,'syncing','popup should recover active progress from the pending media queue');
+ assert.ok(recovered.pageCapture.message.includes('归档照片'));
+ const batchCountBefore=mediaAttachBatches.length;
+ const batchResult=await send('WAKE_SYNC');
+ assert.equal(batchResult.ok,true,'manual sync should retry even items that reached the automatic retry limit');
+ assert.equal(batchResult.completed,5);
+ assert.equal((data.mediaQueue||[]).length,0);
+ assert.equal(mediaAttachBatches.length,batchCountBefore+1,'all photos for the listing should be registered in one cloud write');
+ assert.equal(mediaAttachBatches.at(-1).length,5);
+ assert.equal(maxActiveUploads,2,'photo uploads should run with a bounded concurrency of two');
+ assert.equal(data.mediaDone.filter(x=>x.startsWith('batch-photo-')).length,5);
+ assert.equal(data.mediaProgress.phase,'done');
+ assert.ok(data.syncStatus.includes('归档 5 张照片'));
+ 
  activeUrl='https://example.com/';
  await chrome.tabs.onUpdated.fn(44,{status:'loading',url:activeUrl},{id:44,url:activeUrl});
  await sleep(5);
@@ -142,7 +177,7 @@ async function send(type,rest={}){return new Promise(resolve=>chrome.runtime.onM
 
  const manifest=JSON.parse(fs.readFileSync(path.resolve(__dirname,'../extension/manifest.json'),'utf8'));
  assert.equal(manifest.action.default_popup,'popup.html','toolbar click must open a visible popup');
- assert.equal(manifest.version,'0.9.5');
+ assert.equal(manifest.version,'0.9.6');
  assert.equal(manifest.action.default_icon['16'],'icons/icon16.png');
  for(const size of [16,32,48,128]){
   const icon=fs.readFileSync(path.resolve(__dirname,'../extension/icons/icon'+size+'.png'));
@@ -152,6 +187,17 @@ async function send(type,rest={}){return new Promise(resolve=>chrome.runtime.onM
  assert.ok(popup.includes('id="statusCard"')&&popup.includes('id="pin"')&&popup.includes('id="retry"'));
  assert.ok(popup.includes('src="brand-logo.svg"'),'popup must use the current website logo');
  assert.ok(popup.includes('id="visitStatus"')&&popup.includes('采集并加入房源'),'popup must allow selecting the visit status before capture');
+ assert.ok(popup.includes('id="syncProgress"'),'popup should expose photo sync progress');
+ const popupJs=fs.readFileSync(path.resolve(__dirname,'../extension/popup.js'),'utf8');
+ assert.ok(popupJs.includes('retryInFlight'),'manual sync should have an explicit busy state');
+ assert.ok(popupJs.includes("type:'WAKE_SYNC'"));
+ assert.ok(!popupJs.includes("type:'RETRY_IMAGES'"),'manual sync must not run a second redundant image retry step');
+ const logo=fs.readFileSync(path.resolve(__dirname,'../extension/brand-logo.svg'),'utf8');
+ assert.ok(logo.includes('filter="url(#remove-white-background)"'),'popup logo should remove its opaque white canvas');
+ assert.ok(logo.includes('<feColorMatrix'),'logo white-background transparency filter should be present');
+ const mediaSource=fs.readFileSync(path.resolve(__dirname,'../extension/media-upload.js'),'utf8');
+ assert.ok(mediaSource.includes('const CHUNK=2*1024*1024;'),'client should use the server-supported 2 MiB upload chunk');
+ assert.ok(mediaSource.includes('async function attachBatch'),'photos should be registered in one batch');
  const overlay=fs.readFileSync(path.resolve(__dirname,'../extension/status-overlay.js'),'utf8');
  assert.ok(overlay.includes('HQ_SYNC_PROGRESS')&&overlay.includes('position:fixed'));
  assert.ok(overlay.includes("?'...':phase==='synced'?'✓':phase==='error'?'×'"),'page overlay must use ... / check / x marks');
