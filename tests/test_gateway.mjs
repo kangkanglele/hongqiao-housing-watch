@@ -84,9 +84,29 @@ assert.equal(state.houses[1].area,70.2);
 assert.equal(state.listingCandidates.length,0,'promoted candidate must leave the pending list');
 assert.equal(state.linkLedger.find(x=>x.key==='5i5j:819644244').houseId,state.houses[1].id);
 assert.equal(snapshotPostCalls,5,'candidate promotion must commit one snapshot');
+
+// A complete listing outside the configured community watchlist is not an
+// incomplete candidate and must not be silently promoted into the house list.
+const outsideItem={...item,platform:'我爱我家',platformId:'819741515',
+ url:'https://m.5i5j.com/tj/ershoufang/819741515.html',community:'涟源里',
+ title:'急卖，南北通透大两居室 不到顶 有车位 随时看房',
+ price:65,area:71.32,rooms:'2室1厅',floorBand:'高楼层/6层',orientation:'南北',
+ images:['https://3dvr-cdn.5i5j.com/wateracturalSurvey/1755520460186.jpg','https://3dvr-cdn.5i5j.com/wateracturalSurvey/1755520469855.jpg']};
+const outside=await call('capture',{record:outsideItem},session);
+assert.equal(outside.body.status,'outside_scope_created');
+assert.equal(state.houses.length,2,'out-of-scope listing must not enter the monitored house list');
+assert.equal(state.listingCandidates.length,1);
+assert.equal(state.listingCandidates[0].community,'涟源里');
+assert.equal(state.listingCandidates[0].candidateStatus,'outside_scope');
+assert.equal(state.listingCandidates[0].sourceImages.length,2,'captured gallery URLs must be retained on the candidate');
+assert.equal(state.linkLedger.find(x=>x.key==='5i5j:819741515').status,'outside_scope');
+const beforeOutsideRepeat=snapshotPostCalls;
+const outsideRepeat=await call('capture',{record:outsideItem},session);
+assert.equal(outsideRepeat.body.status,'outside_scope_unchanged');
+assert.equal(snapshotPostCalls,beforeOutsideRepeat,'unchanged out-of-scope recapture must not write a new snapshot');
 const thirdParty=await call('capture',{record:{...item,url:'https://anjuke.com/tj/ershoufang/101126703003.html'}},session);assert.equal(thirdParty.status,502);assert.equal(state.houses.length,2);
 const opts=await handler(new Request(root,{method:'OPTIONS',headers:{origin:'chrome-extension://abcdefgh'}}));assert.equal(opts.status,204);
-assert.equal(snapshotPostCalls,5,'each successful mutation must be one Apps Script POST');
+assert.equal(snapshotPostCalls,6,'each successful mutation must be one Apps Script POST');
 // V2: a new capture defaults to 未看; an explicit edit moves it into the timeless pending list.
 assert.equal(state.houses[0].visitStatus,'未看');
 const visitPending=await call('capture',{record:{...item,price:54,visitStatus:'看房',visitStatusExplicit:true}},session);
@@ -125,6 +145,54 @@ assert.equal(state.houses[0].media.length,2);
 assert.equal(state.houses[0].media[1].mimeType,'video/mp4');
 assert.equal(snapshotPostCalls,beforeMediaAttach+2,'video association must also save one atomic snapshot');
 
+// Website photos can be archived while a listing is still outside the monitored
+// community directory; if it is later added to the scope, those Drive previews
+// must carry forward into the formal house record.
+let outCandidate=state.listingCandidates.find(x=>x.listingKey==='5i5j:819741515');
+assert.ok(outCandidate,'out-of-scope candidate should remain available for review');
+const candidateMedia={driveFileId:'drive-candidate-image-123456',mimeType:'image/jpeg',name:'livingroom.jpg',size:23456,source:'网站照片',sourceUrl:outsideItem.images[0],previewData:'data:image/jpeg;base64,dGVzdA=='};
+const beforeCandidateMedia=snapshotPostCalls;
+const candidateAttach=await call('mediaAttach',{candidateId:outCandidate.candidateId,media:candidateMedia},session);
+assert.equal(candidateAttach.status,200);
+assert.equal(candidateAttach.body.status,'added');
+outCandidate=state.listingCandidates.find(x=>x.listingKey==='5i5j:819741515');
+assert.equal(outCandidate.media.length,1);
+assert.equal(outCandidate.media[0].previewData,candidateMedia.previewData);
+assert.equal(snapshotPostCalls,beforeCandidateMedia+1,'candidate media attachment must commit one snapshot');
+const batchHouseMedia={driveFileId:'drive-batch-house-123456',mimeType:'image/jpeg',name:'room-batch.jpg',size:34567,source:'网站照片',sourceUrl:'https://image1.ljcdn.com/real-estate/batch-house.jpg',previewData:'data:image/jpeg;base64,aG91c2U='};
+const batchCandidateMedia={driveFileId:'drive-batch-candidate-123456',mimeType:'image/jpeg',name:'room-batch.jpg',size:45678,source:'网站照片',sourceUrl:'https://3dvr-cdn.5i5j.com/wateracturalSurvey/batch-candidate.jpg',previewData:'data:image/jpeg;base64,Y2FuZA=='};
+const beforeBatch=snapshotPostCalls;
+const batchAttach=await call('mediaAttachBatch',{items:[
+ {houseId:state.houses[0].id,media:batchHouseMedia},
+ {candidateId:outCandidate.candidateId,media:batchCandidateMedia}
+]},session);
+assert.equal(batchAttach.status,200);
+assert.equal(batchAttach.body.status,'added');
+assert.equal(batchAttach.body.added,2);
+assert.equal(state.houses[0].media.length,3);
+outCandidate=state.listingCandidates.find(x=>x.listingKey==='5i5j:819741515');
+assert.equal(outCandidate.media.length,2);
+assert.equal(snapshotPostCalls,beforeBatch+1,'multiple photo references should be committed in one cloud snapshot');
+const duplicateBatch=await call('mediaAttachBatch',{items:[
+ {houseId:state.houses[0].id,media:batchHouseMedia},
+ {candidateId:outCandidate.candidateId,media:batchCandidateMedia}
+]},session);
+assert.equal(duplicateBatch.status,200);
+assert.equal(duplicateBatch.body.status,'unchanged');
+assert.equal(duplicateBatch.body.unchanged,2);
+assert.equal(snapshotPostCalls,beforeBatch+1,'a repeated batch must not create another snapshot');
+const candidateDuplicate=await call('mediaAttach',{candidateId:outCandidate.candidateId,media:candidateMedia},session);
+assert.equal(candidateDuplicate.body.status,'unchanged');
+outCandidate=state.listingCandidates.find(x=>x.listingKey==='5i5j:819741515');
+assert.equal(outCandidate.media.length,2,'candidate photo retries must not duplicate media or remove the other batched photo');
+state.scopes.push({id:'S7',name:'涟源里',env:'B'});
+const nowInScope=await call('capture',{record:outsideItem},session);
+assert.equal(nowInScope.body.status,'created','adding the community to the monitored scope should promote the candidate on recapture');
+assert.equal(state.listingCandidates.length,0);
+assert.equal(state.houses[2].community,'涟源里');
+assert.equal(state.houses[2].media[0].driveFileId,candidateMedia.driveFileId,'archived candidate photos must carry into the formal house');
+assert.ok(state.houses[2].media.some(x=>x.driveFileId===batchCandidateMedia.driveFileId),'all batched candidate photos must carry into the formal house');
+assert.equal(state.houses[2].sourceImages.length,2,'source gallery URLs must carry into the formal house');
 
 // H5 now uses the exact same one-request Apps Script POST as the extension.
 const snapshotInvalid=await call('snapshotCommit',{expectedVersion:version,state:{houses:'invalid',scopes:[]} },session);

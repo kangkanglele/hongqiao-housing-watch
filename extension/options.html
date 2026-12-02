@@ -1,5 +1,12 @@
-<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><title>红桥房源采集助手 · 云端状态</title><style>body{font-family:system-ui,'Microsoft Yahei',sans-serif;margin:24px auto;max-width:550px;padding:0 18px;color:#173b33;line-height:1.8;background:#f6faf7}.box{background:white;border-radius:14px;padding:22px;margin:20px 0;border:1px solid #dce8e0}button{border:0;border-radius:8px;background:#167a63;color:white;padding:9px 17px;font-weight:650;cursor:pointer}button.secondary{background:#edf4ef;color:#205442}input{font-size:18px;width:130px;padding:9px;border-radius:8px;border:1px solid #c9d8cf;letter-spacing:.5em;text-align:center}h1{font-size:24px;margin-bottom:7px}p{color:#60776a}.num{font-size:22px;font-weight:800}#message{color:#9b4437}#status{word-break:break-word;color:#406b5b}</style></head><body>
-<h1>红桥房源采集助手</h1><p>平时只要打开贝壳或我爱我家的单套详情页，点击插件图标一次，采集、保存和上传会自动完成。此页面只用于首次连接或查看异常。</p>
+<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>红桥房源采集助手 · 云端状态</title><style>
+*{box-sizing:border-box}body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;margin:0 auto;max-width:650px;padding:28px 20px;color:#171717;line-height:1.75;background:#f5f5f5;-webkit-font-smoothing:antialiased}
+.brand{display:flex;align-items:center;gap:12px;margin-bottom:24px}.brand img{width:168px;height:auto}.brand small{display:block;color:#888;font-size:10px;letter-spacing:1.2px}
+.box{background:#fff;border-radius:15px;padding:22px;margin:16px 0;border:1px solid #e8e8e8;box-shadow:0 6px 22px #00000008}
+button{border:1px solid #171717;border-radius:9px;background:#171717;color:white;padding:10px 16px;font-weight:680;cursor:pointer}button.secondary{background:#fff;color:#333;border-color:#ddd}
+input{font-size:16px;width:140px;padding:10px;border-radius:9px;border:1px solid #ddd;letter-spacing:.5em;text-align:center}h1{font-size:22px;margin:0 0 5px}h2{font-size:16px;margin:0 0 12px}p{color:#777;font-size:13px}.num{font-size:22px;font-weight:800}#message{color:#b42318}#status{word-break:break-word;color:#555}
+</style></head><body>
+<header class="brand"><div><img src="brand-logo.svg" alt="买房助手"><small>PROPERTY WATCH · AUTO SYNC</small></div></header>
+<h1>红桥房源采集助手</h1><p>打开贝壳、链家或我爱我家的单套房源详情页，点击插件图标后采集。只有当前页面的本次采集成功，才会显示 ✓。</p>
 <div class="box"><h2>云端连接</h2><div id="authState">检测中…</div><div id="pinArea"><label for="pin">四位 PIN：</label><input id="pin" type="password" maxlength="4" inputmode="numeric" autocomplete="off" placeholder="••••"><button id="login">连接云端</button></div><p id="message"></p></div>
 <div class="box"><h2>上传状态</h2><div class="num" id="count">0 条待同步</div><p id="status">正在读取状态…</p><p id="last"></p><button class="secondary" id="retry">重试待同步数据</button></div>
 <script src="options.js"></script></body></html>

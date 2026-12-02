@@ -31,6 +31,31 @@ assert.ok(!withObservation.includes('<script>alert(1)</script>'));
 const normalized=api.normalize({observations:[{id:'M2',period:'2026-12',label:'保留记录'}]});
 assert.equal(normalized.observations[0].id,'M2','normalization must preserve user observations');
 assert.equal(api.renderTabs('records').includes('aria-selected="true"'),true);
+const soldTabs=api.renderTabs('sold');
+assert.ok(soldTabs.includes('data-market-view="sold"'));
+assert.ok(soldTabs.includes('已售样本'));
+assert.equal((soldTabs.match(/aria-selected="true"/g)||[]).length,1,'only the selected market tab should be active');
+const soldHtml=api.renderSoldSamples([{
+ id:'TJ-HQ-9001',community:'水木天成碧杉园',title:'南向一居',area:54,price:49.5,rooms:'1室1厅',
+ floorBand:'中楼层/7层',elevator:'无',firstSeen:'2026-11-01',
+ sources:[{url:'https://m.ke.com/tj/ershoufang/101140468747.html'}],
+ saleRecord:{status:'sold',observedDate:'2026-11-20',lastListingPrice:49.5,salePrice:47.8,
+  featureSnapshot:{community:'水木天成碧杉园',title:'南向一居',area:54,rooms:'1室1厅',floorBand:'中楼层/7层',elevator:'无'}}
+}]);
+assert.ok(soldHtml.includes('已售样本观察'));
+assert.ok(soldHtml.includes('49.5万'),'last asking price must be shown separately');
+assert.ok(soldHtml.includes('47.8万'),'actual transaction price must be shown separately');
+assert.ok(soldHtml.includes('-3.4%'),'discount against last asking price must include negative values');
+assert.ok(soldHtml.includes('本助手跟踪 19 天'));
+assert.ok(soldHtml.includes('1室1厅'));
+assert.ok(soldHtml.includes('data-open="TJ-HQ-9001"'),'sold sample should link back to the original detail');
+const soldUnknown=api.renderSoldSamples([{
+ id:'TJ-HQ-9002',community:'龙禧园',area:60,firstSeen:'2026-11-01',
+ saleRecord:{status:'sold',observedDate:'2026-11-20',lastListingPrice:55,salePrice:null,featureSnapshot:{community:'龙禧园',area:60}}
+}]);
+assert.ok(soldUnknown.includes('实际成交总价中位数'));
+assert.ok(soldUnknown.includes('待补'),'unknown transaction prices must not be replaced by asking prices');
+
 assert.ok(indexText.includes('<script src="/market-monitor.js"></script>'),'market module must load before the app');
 assert.ok(indexText.includes('state.marketMonitor'),'market data must be part of persisted app state');
 assert.ok(indexText.includes('marketSaveObservation'),'manual observations must be saved through the app');

@@ -38,8 +38,11 @@ jobs:
       - name: Install Playwright Chromium
         run: |
           python -m pip install --upgrade pip
-          python -m pip install playwright
+          python -m pip install playwright pillow
           python -m playwright install --with-deps chromium
+
+      - name: Build Chrome extension brand icons
+        run: python scripts/build-extension-icons.py
 
       - name: Run local mock test suite
         run: bash scripts/test-local.sh
@@ -48,13 +51,13 @@ jobs:
         if: success()
         run: |
           mkdir -p artifacts
-          (cd extension && zip -qr ../artifacts/hongqiao-chrome-extension-v0.9.zip .)
+          (cd extension && zip -qr ../artifacts/hongqiao-chrome-extension-v0.9.6-preview.zip .)
 
       - name: Upload Chrome extension package
         if: success()
         uses: actions/upload-artifact@v4
         with:
-          name: hongqiao-chrome-extension-v0.9
-          path: artifacts/hongqiao-chrome-extension-v0.9.zip
+          name: hongqiao-chrome-extension-v0.9.6-preview
+          path: artifacts/hongqiao-chrome-extension-v0.9.6-preview.zip
           if-no-files-found: error
           retention-days: 14

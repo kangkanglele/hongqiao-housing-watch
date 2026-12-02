@@ -25,6 +25,24 @@ function extractListingFromCurrentPage(){
   const labelled=text.match(/(?:^|\n)\s*(?:小区名称|所在小区|小区)\s*[：:]?\s*\n?\s*([^\n\r]{1,60})/m);
   if(labelled){const value=labelled[1].replace(/\s/g,'');community=communities.find(x=>value.includes(x))||'';}
  }
+ // 我爱我家手机版把当前房源小区放在独立的小区链接和页面埋点中，
+ // 小区不一定属于当前监控目录，因此这里提取真实名称，不在插件侧提前过滤。
+ if(!community&&platform==='我爱我家'){
+  const link=Array.from(document.querySelectorAll('a[href*="/xiaoqu/"]'))
+   .map(a=>String(a.innerText||a.textContent||'').replace(/[\s\u00a0]+/g,' ').trim())
+   .find(label=>/^小区\s*.+/.test(label)&&!/^小区\s*(详情|指数|周边)/.test(label));
+  if(link)community=link.replace(/^小区\s*/,'').trim().slice(0,60);
+  if(!community){
+   for(const input of document.querySelectorAll('input[type="hidden"]')){
+    const raw=String(input.value||input.getAttribute('value')||'');
+    if(!raw||raw.length>6000)continue;
+    try{
+     const data=JSON.parse(raw),name=data?.info?.communityname_pvar||data?.communityname_pvar;
+     if(name){community=String(name).trim().slice(0,60);break;}
+    }catch(_){}
+   }
+  }
+ }
  const meta=(key)=>document.querySelector(`meta[property="${key}"],meta[name="${key}"]`)?.content?.trim()||'';
  let price=null,area=null,rooms='',floor=null,totalFloors=null,floorBand='',orientation='',decoration='',elevator='未知';
  const clean=s=>(s||'').replace(/[\s\u00a0]+/g,' ').trim();
@@ -49,6 +67,8 @@ function extractListingFromCurrentPage(){
  }
  // 极简页面通常只含「挂牌价：56万」而没有固定 CSS 类名；只在价格关键字近邻匹配，拒绝把首付误当售价。
  if(!price){const m=text.slice(0,2800).match(/(?:挂牌价格|挂牌价|房源售价|售价|总价|房屋总价)\s*[：: ]*\s*(\d+(?:\.\d+)?)\s*万/);if(m)price=Number(m[1]);}
+ // 我爱我家手机版部分模板把数值放在「售价」标签之前（如“65万 售价”）。
+ if(!price){const m=text.slice(0,5500).match(/(\d+(?:\.\d+)?)\s*万\s*(?:挂牌价格|挂牌价|房源售价|售价|总价|房屋总价)/);if(m)price=Number(m[1]);}
  const areaText=bySelector(['.houseInfo','.area .mainInfo','.house-info','.content .area','[class*="houseInfo"]'],/\d+(?:\.\d+)?\s*(㎡|平米)/);
  let areaMatch=(areaText||text.slice(0,4000)).match(/(?:建筑面积|面积|建面)[：:\s]*(\d+(?:\.\d+)?)\s*(?:平米|㎡|平方米)/);
  if(!areaMatch)areaMatch=(areaText||'').match(/(\d+(?:\.\d+)?)\s*(?:平米|㎡|平方米)/);
@@ -73,13 +93,24 @@ function extractListingFromCurrentPage(){
  // Only inspect images on the single listing being actively viewed. No web requests.
  // Exclude maps, broker avatars, related listings, logos and tracking pixels.
  const mediaCandidates=[];
- const takeImage=(raw)=>{
+ const takeImage=(raw,options={})=>{
    if(!raw||typeof raw!=='string')return;
-   let addr;try{addr=new URL(raw,location.href);}catch(_){return;}
-   if(addr.protocol!=='https:')return;
+   const source=raw.trim();
+   const absolute=/^https?:\/\//i.test(source)||source.startsWith('//');
+   // 贝壳手机版的主图 img[src] 常只有 pc0_xxx.jpg 这样的相对文件名；
+   // 不能把它拼成 m.ke.com/tj/ershoufang/pc0_xxx.jpg 当作真正图片地址。
+   if(platform==='贝壳'&&!absolute&&!options.allowRelativeLoaded)return;
+   let addr;try{addr=new URL(source,location.href);}catch(_){return;}
    const imageHost=addr.hostname.toLowerCase();
-   if(!(/(^|\.)(ljcdn\.com|ke\.com|lianjia\.com|5i5j\.com)$/.test(imageHost)))return;
+   const pageHost=String(location.hostname||'').toLowerCase();
+   const legacy5i5jHttp=platform==='我爱我家'&&addr.protocol==='http:'&&imageHost==='image2a.5i5j.com'&&/^\/(?:scm\/HOUSE_CUSTOMER|bdir\/layout)\//i.test(addr.pathname);
+   if(addr.protocol!=='https:'&&!legacy5i5jHttp)return;
+   if(!/(^|\.)(ljcdn\.com|ke\.com|lianjia\.com|5i5j\.com)$/.test(imageHost))return;
+   // 页面自身的相对图片 URL 只有在浏览器已成功加载出真实尺寸时才允许回退使用。
+   if(platform==='贝壳'&&imageHost===pageHost&&!options.allowPageHost)return;
    if(/(avatar|agent|broker|logo|qrcode|qr_code|map|sprite|icon|captcha)/i.test(addr.pathname))return;
+   if(platform==='我爱我家'&&/(?:^|\/)floorPlan\.(?:jpe?g|png|webp)$/i.test(addr.pathname))return;
+   if(platform==='贝壳'&&!/\.(?:jpe?g|png|webp|avif)(?:$|[!?])/i.test(addr.pathname)&&!/(?:imageView|imageMogr|pc0_)/i.test(addr.href))return;
    const value=addr.toString().slice(0,1000);
    if(!mediaCandidates.includes(value))mediaCandidates.push(value);
  };
@@ -90,25 +121,85 @@ function extractListingFromCurrentPage(){
    '.carousel','.picture','.houseImg','.frame .container','.photoList',
    '[class*="gallery"]','[class*="swiper"]','[class*="houseImg"]'
  ];
+ if(platform==='我爱我家'){
+  try{
+   const links=Array.from(document.querySelectorAll(
+    'a[href*="/wateracturalSurvey/"],a[href*="image2a.5i5j.com/scm/HOUSE_CUSTOMER/"],a[href*="image2a.5i5j.com/bdir/layout/"]'
+   ));
+   const listingHeading=clean(document.querySelector('h1')?.innerText||title);
+   for(const link of links){
+    const href=link.getAttribute('href')||link.href||'';
+    if(href.includes('image2a.5i5j.com')){
+     const alt=clean(link.querySelector('img')?.getAttribute('alt')||'');
+     if(alt&&listingHeading&&!alt.includes(listingHeading)&&!listingHeading.includes(alt))continue;
+    }
+    takeImage(href);
+   }
+  }catch(_){}
+ }
  const imgs=new Set();
  for(const selector of galleryContainers){
    try{document.querySelectorAll(selector+' img').forEach(img=>imgs.add(img));}catch(_){}
  }
  if(!imgs.size)document.querySelectorAll('main img,.content img').forEach(img=>imgs.add(img));
+
+ // 贝壳手机版（包括 shareSource=beike_app 的分享页）使用 pc0_ 前缀的房源主图，
+ // 图片常位于页面最上方的轮播区，且 src 只是相对文件名；相关房源缩略图则是 pc1_。
+ // 以首个房源标题之前的图片节点和浏览器已加载的 pc0_ 网络资源交叉识别，避免误收推荐房源。
+ if(platform==='贝壳'){
+  try{
+   const allImages=Array.from(document.querySelectorAll('img'));
+   const heading=document.querySelector('h1');
+   const heroImages=allImages.filter(img=>!heading||(img.compareDocumentPosition(heading)&4)).slice(0,24);
+   const heroNames=new Set();
+   const rememberName=value=>{
+    if(!value||typeof value!=='string')return;
+    const match=value.match(/(?:^|\/)(pc0_[^/?#\s"'!]+(?:\.(?:jpe?g|png|webp|avif))?)/i);
+    if(match)heroNames.add(match[1].toLowerCase());
+   };
+   const readImageValue=(value,options={})=>{
+    if(!value||typeof value!=='string')return;
+    const raw=value.trim();
+    if(!raw||raw.startsWith('data:'))return;
+    rememberName(raw);
+    takeImage(raw,options);
+   };
+   for(const img of heroImages){
+    const attrs=['data-original','data-src','data-lazy','data-img','data-url','src'];
+    for(const attr of attrs)readImageValue(img.getAttribute(attr)||'');
+    readImageValue(img.currentSrc||'',{allowPageHost:(img.naturalWidth||0)>=200});
+    const srcset=img.getAttribute('data-srcset')||img.getAttribute('srcset')||'';
+    for(const part of srcset.split(','))readImageValue(part.trim().split(/\s+/)[0]||'');
+    let node=img;
+    for(let depth=0;node&&depth<4;depth++,node=node.parentElement){
+     const bg=String(getComputedStyle(node).backgroundImage||'');
+     const matches=bg.matchAll(/url\(["']?(.*?)["']?\)/g);
+     for(const match of matches)readImageValue(match[1],{allowPageHost:(img.naturalWidth||0)>=200});
+    }
+   }
+   // 图片可能已经通过 lazy-load / CSS 轮播请求，但并不挂在传统 gallery class 下。
+   // 只补入官方 CDN 上与当前首屏 pc0_ 主图同名，或明确属于 pc0_ 房源图的已加载资源。
+   const resources=performance.getEntriesByType('resource')||[];
+   for(const entry of resources){
+    const resourceUrl=String(entry.name||'');
+    if(!/(?:^|\/)pc0_[^/?#\s"'!]+(?:\.(?:jpe?g|png|webp|avif))?/i.test(resourceUrl))continue;
+    takeImage(resourceUrl,{allowPageHost:true});
+   }
+  }catch(_){}
+ }
  for(const img of imgs){
    if(img.closest('[class*="recommend"],[class*="agent"],[class*="broker"],[class*="similar"],[class*="nearby"],footer'))continue;
    const w=img.naturalWidth||Number(img.width)||0,h=img.naturalHeight||Number(img.height)||0;
    if(w&&h&&(w<240||h<120))continue;
    for(const attr of ['data-original','data-src','data-lazy','data-img','src']){
      const value=img.getAttribute(attr);
-     if(value&&!value.startsWith('data:')){takeImage(value);break;}
+     if(value&&!value.startsWith('data:')){takeImage(value,{allowPageHost:(img.naturalWidth||0)>=200});break;}
    }
    const set=img.getAttribute('srcset');
-   if(set)takeImage(set.split(',').pop()?.trim().split(/\s+/)[0]);
+   if(set)takeImage(set.split(',').pop()?.trim().split(/\s+/)[0],{allowPageHost:(img.naturalWidth||0)>=200});
  }
  // The social sharing image is a fallback only; the visible listing gallery is preferred.
  if(!mediaCandidates.length&&og)takeImage(og);
- // A thumbnail belongs to the listing only when it is inside the current detail gallery.
  const images=mediaCandidates.slice(0,12);
  // 明确不把“高楼层/7层”误读成实际第7层。
  const tags=[];if(price===null)tags.push('价格未能可靠识别');if(area===null)tags.push('面积未能可靠识别');if(!community)tags.push('小区需手动选择');

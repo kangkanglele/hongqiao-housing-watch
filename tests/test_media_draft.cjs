@@ -108,31 +108,54 @@ run('site/media-client.js',context);
  const extensionParts=[];
  let extensionFirstPartFailure=true;
  const largeImage=new Blob([Buffer.alloc(8*1024*1024+1,7)],{type:'image/jpeg'});
+ const legacyImage=new Blob([Buffer.alloc(2048,4)],{type:'image/jpeg'});
  const extensionContext={
   self:{},URL,Blob,Uint8Array,Buffer,Promise,Math,String,Number,Error,setTimeout,clearTimeout,
   btoa:s=>Buffer.from(s,'binary').toString('base64'),
   fetch:async(url,options={})=>{
+   if(String(url).startsWith('https://image2a.5i5j.com/'))throw Error('simulated legacy CDN TLS endpoint unavailable');
+   if(String(url).startsWith('http://image2a.5i5j.com/'))return {ok:true,status:200,headers:{get:()=> 'image/jpeg'},blob:async()=>legacyImage};
    if(String(url).startsWith('https://image1.ljcdn.com/')){
     return {ok:true,status:200,headers:{get:()=> 'image/jpeg'},blob:async()=>largeImage};
    }
    const payload=JSON.parse(options.body);extensionParts.push(payload);
-   if(payload.action==='mediaPart'&&extensionFirstPartFailure){extensionFirstPartFailure=false;throw Error('simulated lost extension response');}
+   if(payload.action==='mediaPart'&&payload.uploadId==='extension-large-image'&&extensionFirstPartFailure){extensionFirstPartFailure=false;throw Error('simulated lost extension response');}
    let result={ok:true};
-   if(payload.action==='mediaStart')result={ok:true,uploadId:'extension-large-image',chunkSize:512*1024};
+   if(payload.action==='mediaStart')result={ok:true,uploadId:payload.name.includes('819644244')?'legacy-image-upload':'extension-large-image',chunkSize:512*1024};
    if(payload.action==='mediaPart')result={ok:true,next:payload.offset+Buffer.from(payload.base64,'base64').length};
    if(payload.action==='mediaFinish')result={ok:true,file:{driveFileId:'large-image-drive-id',name:'listing-12345678-1.jpg',mimeType:'image/jpeg',size:largeImage.size}};
    return {ok:true,status:200,json:async()=>result};
   }
  };
  run('extension/media-upload.js',extensionContext);
+ const mediaApi=extensionContext.self.HQMediaExtension;
+ assert.equal(mediaApi.validUrl('http://image2a.5i5j.com/scm/HOUSE_CUSTOMER/room.jpg'),'http://image2a.5i5j.com/scm/HOUSE_CUSTOMER/room.jpg','only the exact legacy 5i5j image CDN path may use HTTP');
+ assert.throws(()=>mediaApi.validUrl('http://evil.example/scm/HOUSE_CUSTOMER/room.jpg'),/图片不属于允许的官方网站 CDN/);
+ assert.throws(()=>mediaApi.validUrl('http://image2a.5i5j.com/other/path.jpg'),/图片不属于允许的官方网站 CDN/);
+ const legacyArchived=await mediaApi.upload(
+  {imageUrl:'http://image2a.5i5j.com/scm/HOUSE_CUSTOMER/legacy.jpg',platformId:'819644244',index:0,listingKey:'5i5j:819644244'},
+  'fake-extension-session'
+ );
+ assert.equal(legacyArchived.sourceUrl,'http://image2a.5i5j.com/scm/HOUSE_CUSTOMER/legacy.jpg','fallback to the exact legacy HTTP image URL when HTTPS is unavailable');
  const archived=await extensionContext.self.HQMediaExtension.upload(
   {imageUrl:'https://image1.ljcdn.com/real-estate/large.jpg',platformId:'12345678',index:0,listingKey:'ke:12345678'},
   'fake-extension-session'
  );
  assert.equal(archived.driveFileId,'large-image-drive-id');
  assert.equal(archived.size,8*1024*1024+1);
- assert.equal(extensionParts.filter(x=>x.action==='mediaPart').length,18,'large listing image should retry one transient failure and still upload 17 chunks');
+ assert.equal(extensionParts.filter(x=>x.action==='mediaPart'&&x.uploadId==='legacy-image-upload').length,1,'legacy 5i5j image should upload in one chunk after the HTTPS fallback');
+ assert.equal(extensionParts.filter(x=>x.action==='mediaPart'&&x.uploadId==='extension-large-image').length,18,'large listing image should retry one transient failure and still upload 17 chunks');
  assert.ok(!read('extension/media-upload.js').includes('8MB'));
+ const attachStart=extensionParts.length;
+ await extensionContext.self.HQMediaExtension.attach(
+  {houseId:'',candidateId:'PENDING-5I5J-819741515'},
+  'fake-extension-session',
+  {driveFileId:'candidate-drive-image-123456',mimeType:'image/jpeg',name:'listing.jpg',size:1234,sourceUrl:'https://3dvr-cdn.5i5j.com/wateracturalSurvey/listing.jpg',previewData:'data:image/jpeg;base64,dGVzdA=='}
+ );
+ const candidateAttach=extensionParts.slice(attachStart).find(x=>x.action==='mediaAttach');
+ assert.equal(candidateAttach.candidateId,'PENDING-5I5J-819741515','Chrome should attach Drive media to a pending candidate when there is no houseId');
+ assert.equal(candidateAttach.houseId,'');
 
- console.log('Media draft offline checks: PASS (H5 and Chrome retry transient failures)');
+ console.log('Media draft offline checks: PASS (H5 and Chrome retry transient failures; candidate photo attach)');
+
 })().catch(e=>{console.error(e);process.exitCode=1});

@@ -24,10 +24,11 @@ function normalize(value){
   });
 }
 function renderTabs(view){
-  const current = view === 'records' ? 'records' : 'macro';
+  const current = ['records','sold'].includes(view) ? view : 'macro';
   return '<div class="market-switch" role="tablist" aria-label="市场模块">'
     + '<button type="button" role="tab" aria-selected="' + (current === 'macro') + '" class="' + (current === 'macro' ? 'active' : '') + '" data-market-view="macro">大盘监控</button>'
     + '<button type="button" role="tab" aria-selected="' + (current === 'records') + '" class="' + (current === 'records' ? 'active' : '') + '" data-market-view="records">房源变动</button>'
+    + '<button type="button" role="tab" aria-selected="' + (current === 'sold') + '" class="' + (current === 'sold' ? 'active' : '') + '" data-market-view="sold">已售样本</button>'
     + '</div>';
 }
 function sourceLink(url,label){
@@ -103,6 +104,82 @@ function renderDashboard(input, canEdit){
     + '</div>';
 }
 
+function soldSampleRecords(houses){
+  return (Array.isArray(houses)?houses:[])
+    .filter(h=>h&&!h.deletedAt&&h.saleRecord&&h.saleRecord.status==='sold')
+    .map(h=>({house:h,record:h.saleRecord,features:h.saleRecord.featureSnapshot||h}))
+    .sort((a,b)=>String(b.record.observedDate||'').localeCompare(String(a.record.observedDate||''))||String(b.record.confirmedAt||'').localeCompare(String(a.record.confirmedAt||'')));
+}
+function median(values){
+  const sorted=values.map(Number).filter(v=>Number.isFinite(v)).sort((a,b)=>a-b);
+  if(!sorted.length)return null;
+  const middle=Math.floor(sorted.length/2);
+  return sorted.length%2?sorted[middle]:(sorted[middle-1]+sorted[middle])/2;
+}
+function trackedDays(start,end){
+  const a=Date.parse(String(start||'')+'T00:00:00'),b=Date.parse(String(end||'')+'T00:00:00');
+  return Number.isFinite(a)&&Number.isFinite(b)&&b>=a?Math.round((b-a)/86400000):null;
+}
+function saleMoney(value){
+  const n=Number(value);
+  return Number.isFinite(n)&&n>0?n.toFixed(1).replace(/\.0$/,'')+'万':'待补';
+}
+function saleDistribution(records,key,fallback){
+  const groups=new Map();
+  for(const item of records){
+    const value=String(item.features?.[key]||item.house?.[key]||'').trim()||fallback;
+    groups.set(value,(groups.get(value)||0)+1);
+  }
+  return Array.from(groups,([name,count])=>({name,count})).sort((a,b)=>b.count-a.count||a.name.localeCompare(b.name,'zh-CN'));
+}
+function renderSoldSamples(houses){
+  const records=soldSampleRecords(houses);
+  const ask=records.map(x=>Number(x.record.lastListingPrice)).filter(x=>x>0);
+  const actual=records.map(x=>Number(x.record.salePrice)).filter(x=>x>0);
+  const discounts=records.map(x=>{
+    const a=Number(x.record.salePrice),p=Number(x.record.lastListingPrice);
+    return a>0&&p>0?(a/p-1)*100:null;
+  }).filter(x=>Number.isFinite(x));
+  const days=records.map(x=>trackedDays(x.house.firstSeen,x.record.observedDate)).filter(x=>x!==null);
+  const communities=saleDistribution(records,'community','小区待核实');
+  const rooms=saleDistribution(records,'rooms','户型待核实');
+  const floors=saleDistribution(records,'floorBand','楼层待核实');
+  const distribution=(label,items)=>'<div class="market-sold-distribution"><b>'+esc(label)+'</b>'
+    +(items.length?items.map(x=>'<span><i>'+esc(x.name)+'</i><strong>'+x.count+' 套</strong></span>').join(''):'<small>暂无样本</small>')
+    +'</div>';
+  const rows=records.map(({house:h,record:r,features:f})=>{
+    const area=Number(f.area??h.area),last=Number(r.lastListingPrice),sold=Number(r.salePrice);
+    const askUnit=last>0&&area>0?Math.round(last*10000/area).toLocaleString('zh-CN')+'元/㎡':'—';
+    const soldUnit=sold>0&&area>0?Math.round(sold*10000/area).toLocaleString('zh-CN')+'元/㎡':'—';
+    const daysHeld=trackedDays(h.firstSeen,r.observedDate);
+    const url=(h.sources||[]).find(s=>safeUrl(s.originalUrl||s.url));
+    return '<tr>'
+      +'<td><strong>'+esc(f.community||h.community||'小区待核实')+'</strong><br>'+esc(f.title||h.title||h.id)+'</td>'
+      +'<td>'+esc(f.rooms||h.rooms||'户型待核实')+'<br>'+esc(f.area||h.area||'—')+'㎡</td>'
+      +'<td>'+esc(f.floorBand||h.floorBand||'楼层待核实')+'<br>'+esc(f.elevator||h.elevator||'电梯待核实')+'</td>'
+      +'<td><strong>'+saleMoney(r.lastListingPrice)+'</strong><br><small>'+askUnit+'</small></td>'
+      +'<td><strong>'+saleMoney(r.salePrice)+'</strong><br><small>'+soldUnit+'</small></td>'
+      +'<td>'+esc(r.observedDate||'日期待补')+'<br><small>'+(daysHeld===null?'跟踪天数待补':'本助手跟踪 '+daysHeld+' 天')+'</small></td>'
+      +'<td><button type="button" class="btn text sm" data-open="'+esc(h.id)+'">查看档案</button>'+(url?' · '+sourceLink(url.originalUrl||url.url,'来源'):'')+'</td>'
+      +'</tr>';
+  }).join('');
+  return '<div class="market-sold-samples">'
+    +'<section class="market-panel"><div class="market-panel-head"><div><h3>已售样本观察</h3><p>只统计人工确认已售的独立房源档案；下架推定售出不自动混入</p></div></div>'
+    +'<div class="market-metric-grid">'
+    +metric('已确认售出',String(records.length),'套','持续积累真实售出样本','neutral')
+    +metric('有实际成交价',String(actual.length),'套','实际成交价未知的记录不参与成交价统计','neutral')
+    +metric('最后挂牌总价中位数',ask.length?saleMoney(median(ask)):'—','','不是实际成交价','neutral')
+    +metric('实际成交总价中位数',actual.length?saleMoney(median(actual)):'—','','仅统计填写了成交价的样本','neutral')
+    +metric('成交价相对最后挂牌价',discounts.length?(median(discounts)>0?'+':'')+median(discounts).toFixed(1)+'%':'—','','仅限同时有两种价格的样本','neutral')
+    +metric('本助手跟踪天数中位数',days.length?String(Math.round(median(days))):'—','天','从首次建档到确认售出，不等于平台挂牌周期','neutral')
+    +'</div><p class="market-footnote">价格统计按总价计算，单位为万元。最后挂牌价与实际成交价严格分开；成交价缺失时不会用挂牌价代替。</p></section>'
+    +'<section class="market-panel"><div class="market-panel-head"><div><h3>售出样本特征分布</h3><p>先看哪些特征出现在已售样本中，随着样本增加再做可比分析</p></div></div>'
+    +'<div class="market-sold-distributions">'+distribution('按小区',communities)+distribution('按户型',rooms)+distribution('按楼层',floors)+'</div>'
+    +'<p class="market-footnote">这里只展示已售样本数量，不代表某种户型或楼层的成交概率。要判断“哪类房子更容易卖”，还需同时积累未售房源及其观察时长，控制小区、价格和挂牌时间等差异。</p></section>'
+    +'<section class="market-panel"><div class="market-panel-head"><div><h3>已售房源明细</h3><p>保留售出时的房屋特征快照，避免后续修改档案影响历史比较</p></div><span class="market-tag">'+records.length+' 套</span></div>'
+    +(rows?'<div class="table-wrap market-sold-table"><table class="main-table"><thead><tr><th>小区 / 房源</th><th>户型 / 面积</th><th>楼层 / 电梯</th><th>最后挂牌价</th><th>实际成交价</th><th>确认售出 / 跟踪时间</th><th>档案</th></tr></thead><tbody>'+rows+'</tbody></table></div>':'<div class="market-empty">暂无已售样本。可以在房源详情中点击「标记已售」，系统会保留最后挂牌价及售出时的房屋特征。</div>')
+    +'</section></div>';
+}
 function rentalRecords(h){return (Array.isArray(h&&h.rentalObservations)?h.rentalObservations:[]).filter(x=>x&&x.id&&Number(x.rent)>0).slice().sort((a,b)=>String(b.date||'').localeCompare(String(a.date||''))||String(b.createdAt||'').localeCompare(String(a.createdAt||'')));}
 function rentalLatest(h){return rentalRecords(h)[0]||null;}
 function rentalYield(price,rent,months=11,cost=10){
@@ -149,5 +226,5 @@ function rentalMarket(houses){
  +(table?'<div class="table-wrap rental-table"><table class="main-table"><thead><tr><th>小区</th><th>样本</th><th>已租</th><th>毛收益中位数</th><th>净收益中位数</th></tr></thead><tbody>'+table+'</tbody></table></div>':'<div class="market-empty rental-table">暂无可计算样本。请在房源详情记录租金与来源，数据会自动汇总到这里。</div>')
  +'<div class="market-rule-note">内部筛选：毛收益低于2.5%偏弱，2.5%～3.5%普通，3.5%～4.5%值得研究，4.5%以上重点核验。以4%为参考估值，不是见底线。</div><p class="market-footnote">房价下跌而租金稳定，估值支撑增强；房租同步下跌则仍须警惕。需结合连续租金、成交价、库存与成交周期确认底部。在持续观察记录中可另行录入有来源的天津租金或租售比月度数据。</p></section>';
 }
-root.HQMarketMonitor = { defaultData, normalize, renderTabs, renderDashboard, rentalRecords, rentalLatest, rentalYield, rentalInline, rentalDetail, rentalForm, rentalMarket };
+root.HQMarketMonitor = { defaultData, normalize, renderTabs, renderDashboard, renderSoldSamples, soldSampleRecords, rentalRecords, rentalLatest, rentalYield, rentalInline, rentalDetail, rentalForm, rentalMarket };
 })(typeof window !== 'undefined' ? window : globalThis);
