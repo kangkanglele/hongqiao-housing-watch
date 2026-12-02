@@ -248,6 +248,28 @@ with sync_playwright() as pw:
     assert page.locator('#adminPin').count() == 0
     page.locator('#bottomNav [data-tab="settings"]').click()
     assert '已解锁' in page.locator('#root').inner_text()
+    # Detail editing controls stay at the sticky top; floor input is reduced to 1-7 + other.
+    page.locator('#bottomNav [data-tab="houses"]').click()
+    page.locator('.bh-listing-main').first.click()
+    detail_header = page.locator('.detail-sheet .modal-header')
+    assert detail_header.locator('[data-action="editInfo"]').count() == 1, 'edit action should stay in the detail sheet header'
+    assert detail_header.locator('[data-action="saveHouse"]').count() == 1, 'save action should stay in the detail sheet header'
+    assert page.locator('.detail-sheet .minihead [data-action="saveHouse"]').count() == 0, 'remove the old mid-form save button'
+    assert page.locator('#editFloor option').all_text_contents() == ['1','2','3','4','5','6','7','其他']
+    assert page.evaluate("floorValueFromChoice('其他',9)") == 9, 'existing floors above seven must be preserved when shown as other'
+    assert page.evaluate("floorValueFromChoice('其他',4)") is None, 'choosing other from a known 1-7 floor should not invent a floor number'
+    assert page.evaluate("floorValueFromChoice('6',4)") == 6
+    page.locator('#editFloor').select_option('4')
+    detail_header.locator('[data-action="saveHouse"]').click()
+    assert page.locator('#editFloor').input_value() == '4', 'top save should persist the selected floor'
+    page.locator('.detail-sheet .modal-header [data-action="editInfo"]').click()
+    assert page.locator('.house-edit-modal').count() == 1, 'base editor should use the compact edit modal'
+    assert page.locator('#newFloor option').all_text_contents() == ['1','2','3','4','5','6','7','其他']
+    assert page.locator('#newTotal').count() == 0 and page.locator('#newFloorBand').count() == 0, 'remove redundant total-floor and platform-floor inputs'
+    action_style = page.locator('.house-edit-actions').evaluate("el => getComputedStyle(el).position")
+    assert action_style == 'sticky', 'save/cancel actions should stay pinned to the top of the edit modal'
+    assert page.locator('.house-edit-actions [data-action="commitHouse"]').is_visible()
+    page.locator('.house-edit-actions [data-close]').click()
     # Marking a property sold is an explicit detail-page action; asking and actual prices stay separate.
     page.locator('#bottomNav [data-tab="houses"]').click()
     page.locator('.bh-listing-main').first.click()
