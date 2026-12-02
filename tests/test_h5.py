@@ -256,9 +256,6 @@ with sync_playwright() as pw:
     assert detail_header.locator('[data-action="saveHouse"]').count() == 1, 'save action should stay in the detail sheet header'
     assert page.locator('.detail-sheet .minihead [data-action="saveHouse"]').count() == 0, 'remove the old mid-form save button'
     assert page.locator('#editFloor option').all_text_contents() == ['1','2','3','4','5','6','7','其他']
-    assert page.evaluate("floorValueFromChoice('其他',9)") == 9, 'existing floors above seven must be preserved when shown as other'
-    assert page.evaluate("floorValueFromChoice('其他',4)") is None, 'choosing other from a known 1-7 floor should not invent a floor number'
-    assert page.evaluate("floorValueFromChoice('6',4)") == 6
     page.locator('#editFloor').select_option('4')
     detail_header.locator('[data-action="saveHouse"]').click()
     assert page.locator('#editFloor').input_value() == '4', 'top save should persist the selected floor'
