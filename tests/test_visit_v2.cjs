@@ -7,7 +7,7 @@ const floorStart=html.indexOf('const HOUSE_FLOOR_OPTIONS=');
 const floorEnd=html.indexOf('\n\nfunction houseMediaMarkup',floorStart);
 assert.ok(floorStart>=0&&floorEnd>floorStart,'compact floor helpers must exist');
 const floorContext=vm.createContext({esc:x=>String(x??'')});
-vm.runInContext("function selectOptions(arr,current){return arr.map(x=>\`<option value=\\"\${x}\\" \${x===current?'selected':''}>\${x}</option>\`).join('')}\\n"+html.slice(floorStart,floorEnd),floorContext);
+vm.runInContext("function selectOptions(arr,current){return arr.map(x=>'<option value=\\\"'+esc(x)+'\\\" '+(x===current?'selected':'')+'>'+esc(x)+'</option>').join('')}\\n"+html.slice(floorStart,floorEnd),floorContext);
 assert.equal(vm.runInContext("JSON.stringify(HOUSE_FLOOR_OPTIONS)",floorContext),'["1","2","3","4","5","6","7","其他"]');
 assert.equal(vm.runInContext("floorValueFromChoice('其他',9)",floorContext),9,'keep a known floor above seven when it is displayed as other');
 assert.equal(vm.runInContext("floorValueFromChoice('其他',4)",floorContext),null,'do not invent an exact floor when switching a 1-7 value to other');
