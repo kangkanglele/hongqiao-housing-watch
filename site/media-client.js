@@ -3,7 +3,7 @@
  */
 (function(root){
 'use strict';
-const API='/.netlify/functions/hq-api',CHUNK=2*1024*1024;
+const API='/.netlify/functions/hq-api',CHUNK=2*1024*1024,READ_CHUNK=512*1024;
 const types=new Set(['image/jpeg','image/png','image/webp','video/mp4','video/quicktime','video/webm']);
 function validate(file){
  if(!file||!types.has(file.type))throw Error('请使用 JPG、PNG、WebP、MP4、MOV 或 WebM');
@@ -74,6 +74,25 @@ async function upload(token,file,listingKey,onProgress,options={}){
  if(finishError)throw finishError;
  if(!finished.file?.driveFileId)throw Error('上传完成但未拿到 Drive 文件 ID');
  return finished.file;
+}
+
+async function readImage(token,driveFileId,onProgress){
+ if(!/^[A-Za-z0-9_-]{10,120}$/.test(String(driveFileId||'')))throw Error('图片编号无效');
+ const chunks=[];let offset=0,total=0,mimeType='';
+ for(let attempt=0;attempt<256;attempt++){
+  const part=await post(token,'mediaRead',{driveFileId:String(driveFileId),offset,length:READ_CHUNK});
+  const nextSize=Number(part.size),next=Number(part.next);
+  if(!Number.isSafeInteger(nextSize)||nextSize<=0||!/^image\/(?:jpeg|png|webp)$/i.test(String(part.mimeType||'')))throw Error('云端未返回有效图片信息');
+  if(total&&nextSize!==total)throw Error('图片大小在读取过程中发生变化');
+  total=nextSize;mimeType=String(part.mimeType);
+  if(!Number.isSafeInteger(next)||next<=offset||next>total)throw Error('图片分块进度无效');
+  const encoded=String(part.base64||'');if(!encoded)throw Error('图片分块内容为空');
+  let binary;try{binary=atob(encoded)}catch(_){throw Error('图片分块编码损坏')}
+  const bytes=new Uint8Array(binary.length);for(let i=0;i<binary.length;i++)bytes[i]=binary.charCodeAt(i);
+  chunks.push(bytes);offset=next;onProgress?.({loaded:offset,total});
+  if(part.done||offset>=total)return new Blob(chunks,{type:mimeType});
+ }
+ throw Error('图片过大，读取分块数量超出限制');
 }
 async function preview(file){
  if(!file.type.startsWith('image/'))return '';
@@ -284,5 +303,5 @@ async function pending(){
  }
  return [...merged.values()];
 }
-root.HQMedia={post,upload,preview,validate,extractCapturedAt,enqueue,remove,pending,CHUNK};
+root.HQMedia={post,upload,readImage,preview,validate,extractCapturedAt,enqueue,remove,pending,CHUNK};
 })(window);

@@ -372,6 +372,13 @@ export default async function handler(request){
   if(action==='mediaAttach'){
    const result=await attachMedia(data);return response({ok:true,...result},200,origin);
   }
+  if(action==='mediaRead'){
+   const driveFileId=str(data.driveFileId,140),offset=Number(data.offset??0),length=Number(data.length??512*1024);
+   if(!/^[A-Za-z0-9_-]{10,120}$/.test(driveFileId)||!Number.isSafeInteger(offset)||offset<0||
+      !Number.isSafeInteger(length)||length<1||length>512*1024)return response({ok:false,error:'图片读取参数无效'},400,origin);
+   const result=await google('mediaRead',{driveFileId,offset,length});
+   return response(result,200,origin);
+  }
   if(['mediaStart','mediaPart','mediaFinish'].includes(action)){
    // Only an authenticated Netlify session can proxy file operations.
    const params={...data};delete params.action;delete params.token;delete params.session;delete params.pin;

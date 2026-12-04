@@ -25,6 +25,7 @@ globalThis.fetch=async (url,opts)=>{
  const q=Object.fromEntries(u.searchParams);let r;
  if(q.action==='load')r={ok:true,state:structuredClone(state),version,updatedAt:'2026-11-19T09:00:00Z'};
  else if(q.action==='ping')r={ok:true,version};
+ else if(q.action==='mediaRead')r={ok:true,driveFileId:q.driveFileId,mimeType:'image/jpeg',size:3,offset:Number(q.offset),next:3,done:true,base64:'AQID'};
  else if(q.action==='begin')r=Number(q.expectedVersion)===version?{ok:true,uploadId:q.uploadId}:{ok:false,conflict:true,error:'版本已变化'};
  else if(q.action==='chunk'){staging[Number(q.index)]=q.data;r={ok:true}}
  else if(q.action==='commit'){state=JSON.parse(staging.join(''));version+=1;staging=[];r={ok:true,version,updatedAt:'2026-11-19T09:00:01Z'};}
@@ -51,6 +52,13 @@ assert.equal(untrustedPreview.status,403,'other Netlify sites must remain blocke
 
 const noAuthWrite=await call('begin',{uploadId:'upload0001',expectedVersion:8});assert.equal(noAuthWrite.status,401,'mutations must still require a PIN session');
 const old=await call('load',{},session);assert.equal(old.body.version,8);
+const mediaReadNoSession=await call('mediaRead',{driveFileId:'drive-image-1234567890',offset:0,length:512*1024});
+assert.equal(mediaReadNoSession.status,401,'private Drive image reads must require a PIN session');
+const mediaReadOk=await call('mediaRead',{driveFileId:'drive-image-1234567890',offset:0,length:512*1024},session);
+assert.equal(mediaReadOk.status,200,'authenticated image proxy should return a private image chunk');
+assert.equal(mediaReadOk.body.base64,'AQID');
+assert.equal(mediaReadOk.body.mimeType,'image/jpeg');
+
 const item={platform:'贝壳',platformId:'101126703003',url:'https://m.ke.com/tj/ershoufang/101126703003.html?shareSource=beike_app',community:'水木天成碧杉园',title:'碧杉园南向一居',area:71.31,price:56,rooms:'1居',floorBand:'高楼层/7层',totalFloors:7,orientation:'南'};
 const first=await call('capture',{record:item},session);assert.equal(first.body.status,'created');assert.equal(state.houses.length,1);assert.equal(state.houses[0].price,56);assert.equal(state.marketScans.length,1);assert.equal(state.saleLeads.length,1);assert.equal(state.visitSessions.length,1);assert.equal(snapshotPostCalls,1,'one capture must use one Apps Script POST');
 const repeat=await call('capture',{record:item},session);assert.equal(repeat.body.status,'unchanged');assert.equal(state.houses.length,1);assert.equal(snapshotPostCalls,1,'unchanged capture must not write a snapshot');
