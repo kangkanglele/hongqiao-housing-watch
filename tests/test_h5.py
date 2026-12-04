@@ -160,7 +160,7 @@ with sync_playwright() as pw:
     assert page.get_by_role('button', name='待看房源').count() == 1, 'pending visit filter is distinct from focus'
     assert page.locator('.bh-listing').count() == 1, 'default list excludes hard defects and deleted records'
     assert 'class="photo-placeholder"' in html and "metricIcon('house')" in html, 'listing still has the overview house placeholder fallback'
-    assert page.locator('.property-photo.card img').count() >= 1, 'captured house photo should render in the listing card'
+    assert page.locator('.property-photo.thumb img').count() >= 1, 'captured house photo should render in the listing card'
     assert '暂无房屋照片' not in page.locator('.bh-listing').first.inner_text()
     assert '照片可选' not in page.locator('.bh-listing').first.inner_text()
     assert '水木天成翠杨园' in page.locator('.bh-listing-name').inner_text()
