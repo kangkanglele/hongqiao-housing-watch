@@ -4,7 +4,7 @@ const fs=require('node:fs'),vm=require('node:vm'),path=require('node:path');
 const root=path.resolve(__dirname,'..');
 const html=fs.readFileSync(path.join(root,'site/index.html'),'utf8');
 const floorStart=html.indexOf('const HOUSE_FLOOR_OPTIONS=');
-const floorEnd=html.indexOf('\n\nfunction houseMediaMarkup',floorStart);
+const floorEnd=html.indexOf('\n\nfunction houseImageGallery',floorStart);
 assert.ok(floorStart>=0&&floorEnd>floorStart,'compact floor helpers must exist');
 const floorContext=vm.createContext({esc:x=>String(x??'')});
 vm.runInContext("function selectOptions(arr,current){return arr.map(x=>'<option value=\\\"'+esc(x)+'\\\" '+(x===current?'selected':'')+'>'+esc(x)+'</option>').join('')}\n"+html.slice(floorStart,floorEnd),floorContext);
