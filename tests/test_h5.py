@@ -31,7 +31,7 @@ def basic_route(route):
         elif data.get('action') == 'load':
             answer = {'ok': True, 'version': 8, 'updatedAt': '2026-11-19', 'state': {
                 'version': 4, 'houses': [
-                    {'id':'TJ-HQ-1001','community':'水木天成翠杨园','title':'南向一居','price':49.5,'area':54,'rooms':'1室1厅','floor':4,'total':7,'stage':'重点关注','defects':[], 'sources':[{'channel':'贝壳','url':'https://m.ke.com/tj/ershoufang/101126703003.html'}], 'events':[]},
+                    {'id':'TJ-HQ-1001','community':'水木天成翠杨园','title':'南向一居','price':49.5,'area':54,'rooms':'1室1厅','floor':4,'total':7,'stage':'重点关注','defects':[], 'sources':[{'channel':'贝壳','url':'https://m.ke.com/tj/ershoufang/101126703003.html'}],'media':[{'driveFileId':'drive-image-1234567890','mimeType':'image/jpeg','name':'客厅.jpg','previewData':'data:image/jpeg;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/nYQAAAAASUVORK5CYII='}],'sourceImages':[],'events':[]},
                     {'id':'TJ-HQ-1002','community':'民畅园','title':'顶层二居','price':55,'area':65,'rooms':'2室1厅','stage':'观察中','defects':['top'], 'sources':[{'channel':'我爱我家','url':'https://m.5i5j.com/tj/ershoufang/819644244.html'}], 'events':[]},
                     {'id':'TJ-HQ-1003','community':'河怡花园','title':'历史档案','price':60,'deletedAt':'2026-11-19','defects':[], 'sources':[{'channel':'贝壳','url':'https://m.ke.com/tj/ershoufang/22222222222.html'}], 'events':[]}
                  ], 'benchmarks': [],
@@ -159,7 +159,8 @@ with sync_playwright() as pw:
     assert page.locator('.bh-filter-accordion .chip').count() == 10, 'sold sample is a separate listing filter'
     assert page.get_by_role('button', name='待看房源').count() == 1, 'pending visit filter is distinct from focus'
     assert page.locator('.bh-listing').count() == 1, 'default list excludes hard defects and deleted records'
-    assert page.locator('.photo-placeholder .photo-symbol .bh-metric-icon').count() >= 1, 'listing placeholder reuses overview house icon'
+    assert 'class="photo-placeholder"' in html and "metricIcon('house')" in html, 'listing still has the overview house placeholder fallback'
+    assert page.locator('.property-photo.thumb img').count() >= 1, 'captured house photo should render in the listing card'
     assert '暂无房屋照片' not in page.locator('.bh-listing').first.inner_text()
     assert '照片可选' not in page.locator('.bh-listing').first.inner_text()
     assert '水木天成翠杨园' in page.locator('.bh-listing-name').inner_text()
@@ -186,6 +187,15 @@ with sync_playwright() as pw:
     assert fab_style['position'] == 'fixed' and float(fab_style['top'].replace('px','')) < 100 and 0 < float(fab_style['right'].replace('px','')) < 60, f'new listing button should float at upper right: {fab_style}'
     # Read-only preview must explain why upload controls are unavailable and offer a safe route to PIN unlock.
     page.locator('.bh-listing-main').first.click()
+    assert page.locator('.detail-supplemental').count() == 1, 'rental yield, screening, sources and visit history should be grouped in the final detail section'
+    assert page.locator('.detail-supplemental').evaluate("(el)=>!!el.previousElementSibling?.querySelector('[data-action=removeHouse]')"), 'supplemental modules should follow the primary detail and management controls'
+    assert page.locator('.hq-media-image').count() == 1, 'archived property images should be available in the inline gallery'
+    page.locator('.hq-media-image').first.click()
+    assert page.locator('#hqMediaViewer').is_visible(), 'image thumbnail should open a full-screen viewer'
+    assert page.locator('#hqMediaViewer img').get_attribute('src').startswith('data:image/'), 'locked preview should use its local preview without redirecting to Google Drive'
+    assert page.locator('#hqMediaViewer a[href*="drive.google.com"]').count() == 0, 'image viewing should not send the user to a Google login page'
+    assert 'PIN 解锁' in page.locator('#hqMediaViewer').inner_text(), 'private Drive original should explain the app PIN unlock path'
+    page.locator('[data-media-viewer-action="close"]').click()
     assert page.locator('.hq-media-locked').is_visible(), 'locked preview must explain upload is disabled until PIN unlock'
     page.locator('[data-ui="goSettings"]').click()
     assert page.locator('#adminPin').count() == 1, 'locked media prompt must navigate to PIN unlock'
@@ -248,6 +258,25 @@ with sync_playwright() as pw:
     assert page.locator('#adminPin').count() == 0
     page.locator('#bottomNav [data-tab="settings"]').click()
     assert '已解锁' in page.locator('#root').inner_text()
+    # Detail editing controls stay at the sticky top; floor input is reduced to 1-7 + other.
+    page.locator('#bottomNav [data-tab="houses"]').click()
+    page.locator('.bh-listing-main').first.click()
+    detail_header = page.locator('.detail-sheet .modal-header')
+    assert detail_header.locator('[data-action="editInfo"]').count() == 1, 'edit action should stay in the detail sheet header'
+    assert detail_header.locator('[data-action="saveHouse"]').count() == 1, 'save action should stay in the detail sheet header'
+    assert page.locator('.detail-sheet .minihead [data-action="saveHouse"]').count() == 0, 'remove the old mid-form save button'
+    assert page.locator('#editFloor option').all_text_contents() == ['1','2','3','4','5','6','7','其他']
+    page.locator('#editFloor').select_option('4')
+    detail_header.locator('[data-action="saveHouse"]').click()
+    assert page.locator('#editFloor').input_value() == '4', 'top save should persist the selected floor'
+    page.locator('.detail-sheet .modal-header [data-action="editInfo"]').click()
+    assert page.locator('.house-edit-modal').count() == 1, 'base editor should use the compact edit modal'
+    assert page.locator('#newFloor option').all_text_contents() == ['1','2','3','4','5','6','7','其他']
+    assert page.locator('#newTotal').count() == 0 and page.locator('#newFloorBand').count() == 0, 'remove redundant total-floor and platform-floor inputs'
+    action_style = page.locator('.house-edit-actions').evaluate("el => getComputedStyle(el).position")
+    assert action_style == 'sticky', 'save/cancel actions should stay pinned to the top of the edit modal'
+    assert page.locator('.house-edit-actions [data-action="commitHouse"]').is_visible()
+    page.locator('.house-edit-actions [data-close]').click()
     # Marking a property sold is an explicit detail-page action; asking and actual prices stay separate.
     page.locator('#bottomNav [data-tab="houses"]').click()
     page.locator('.bh-listing-main').first.click()

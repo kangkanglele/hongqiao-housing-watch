@@ -22,11 +22,16 @@ const context={
  PropertiesService:{getScriptProperties:()=>({getProperty:k=>props.get(k)||null,setProperty:(k,v)=>props.set(k,String(v))})},
  LockService:{getScriptLock:()=>({waitLock:()=>{},releaseLock:()=>{}})},
  CacheService:{getScriptCache:()=>({get:k=>cache.get(k)||null,put:(k,v)=>cache.set(k,String(v))})},
- DriveApp:{createFolder:n=>{const f=makeFolder(n);rootFolder.createFolder(n);return f},getFolderById:id=>folders.get(id)||rootFolder},
+ DriveApp:{createFolder:n=>{const f=makeFolder(n);rootFolder.createFolder(n);return f},getFolderById:id=>folders.get(id)||rootFolder,getFileById:id=>({getName:()=>String(id)+'.jpg',getMimeType:()=> 'image/jpeg',getSize:()=>5})},
  ScriptApp:{getOAuthToken:()=>'test-oauth-token'},
- Utilities:{getUuid:()=>('12345678-1234-4abc-8def-'+String(++uuid).padStart(12,'0')),base64Decode:s=>Buffer.from(s,'base64'),computeDigest:(_algo,s)=>Array.from(crypto.createHash('sha256').update(String(s),'utf8').digest()),DigestAlgorithm:{SHA_256:'SHA_256'},Charset:{UTF_8:'UTF_8'}},
+ Utilities:{base64Encode:bytes=>Buffer.from(bytes).toString('base64'),getUuid:()=>('12345678-1234-4abc-8def-'+String(++uuid).padStart(12,'0')),base64Decode:s=>Buffer.from(s,'base64'),computeDigest:(_algo,s)=>Array.from(crypto.createHash('sha256').update(String(s),'utf8').digest()),DigestAlgorithm:{SHA_256:'SHA_256'},Charset:{UTF_8:'UTF_8'}},
  UrlFetchApp:{fetch:(url,options)=>{
   driveRequests.push({url,method:options.method,headers:options.headers,payload:options.payload});
+  if(options.method==='get'){
+   const range=String(options.headers.Range||'').match(/^bytes=(\d+)-(\d+)$/);assert.ok(range,'image proxy must use a bounded Range request');
+   const bytes=Buffer.from([1,2,3,4,5]).subarray(Number(range[1]),Number(range[2])+1);
+   return {getResponseCode:()=>206,getContent:()=>Array.from(bytes),getContentText:()=>''};
+  }
   if(options.method==='post')return {getResponseCode:()=>200,getAllHeaders:()=>({Location:'https://www.googleapis.com/upload/drive/v3/files?upload_id=test-resumable'}),getContentText:()=>''};
   const range=String(options.headers['Content-Range']||'');
   const m=range.match(/^bytes (\d+)-(\d+)\/(\d+)$/);assert.ok(m,'Drive chunk must use Content-Range');
@@ -64,5 +69,14 @@ const start=context.mediaStart_,part=context.mediaPart_,finish=context.mediaFini
  assert.equal(driveRequests[2].headers['Content-Range'],'bytes 0-524287/524289');
  assert.equal(driveRequests[3].headers['Content-Range'],'bytes 524288-524288/524289');
  assert.ok(!code.includes('MEDIA_LIMIT_BYTES_')&&!code.includes('120MB'),'Apps Script must not contain an app-level file size cap');
+ const imageFirst=context.mediaRead_({driveFileId:'drive-image-1234567890',offset:0,length:3});
+ assert.equal(imageFirst.base64,Buffer.from([1,2,3]).toString('base64'));
+ assert.equal(imageFirst.next,3);
+ assert.equal(imageFirst.done,false);
+ const imageLast=context.mediaRead_({driveFileId:'drive-image-1234567890',offset:3,length:3});
+ assert.equal(imageLast.base64,Buffer.from([4,5]).toString('base64'));
+ assert.equal(imageLast.next,5);
+ assert.equal(imageLast.done,true);
+
  console.log('PASS Apps Script Drive media: >120 MiB metadata, private resumable session, 2 MiB chunk support, finalization and idempotent retry');
 })().catch(e=>{console.error(e);process.exitCode=1});

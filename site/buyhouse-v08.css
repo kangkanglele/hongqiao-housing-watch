@@ -721,3 +721,29 @@ body{padding-bottom:calc(100px + env(safe-area-inset-bottom,0px))!important}
 
 /* Modal overlays must sit above the floating mobile navigation, including long forms. */
 .shade{z-index:1100!important}
+
+
+/* 2026-12-02: simplify property editor actions and floor selection. */
+.detail-header-actions{display:flex;align-items:center;gap:6px;flex:none}
+.detail-header-actions .btn{min-height:34px}
+.detail-header-actions .icon-btn{flex:none}
+.house-edit-modal{max-height:92vh;overflow-y:auto;overscroll-behavior:contain}
+.house-edit-actions{position:sticky;top:0;z-index:20;display:flex;justify-content:flex-end;gap:8px;padding:10px 0;margin:0 0 14px;background:rgba(255,255,255,.97);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);border-bottom:1px solid #eee}
+.house-edit-modal .modal-header{margin-bottom:12px}
+.house-edit-actions .btn{min-height:38px}
+@media(max-width:730px){
+ .detail-sheet .modal-header{gap:6px}
+ .detail-sheet .modal-header .eyebrow{font-size:10px;letter-spacing:.6px;white-space:nowrap}
+ .detail-header-actions{gap:5px}
+ .detail-header-actions .btn{padding:7px 8px;font-size:11px;gap:5px;min-height:34px}
+ .detail-header-actions .icon-btn{width:34px;height:34px}
+ .house-edit-modal{width:calc(100vw - 16px);max-height:calc(100dvh - 16px)}
+ .house-edit-modal .modal-body{padding:16px}
+ .house-edit-modal .modal-header{margin-bottom:10px}
+ .house-edit-actions{padding:8px 0;margin-bottom:12px}
+}
+@media(max-width:380px){
+ .detail-sheet .modal-header .eyebrow{font-size:9px;letter-spacing:0}
+ .detail-header-actions{gap:4px}
+ .detail-header-actions .btn{padding:6px 6px;font-size:10px;gap:3px}
+}

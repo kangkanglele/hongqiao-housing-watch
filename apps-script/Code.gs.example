@@ -81,6 +81,7 @@ function doGet(e) {
     const action = String(p.action || '');
     if (action === 'ping') result = { ok: true, service: 'hongqiao-housing-watch', version: currentVersion_() };
     else if (action === 'load') result = loadState_();
+    else if (action === 'mediaRead') result = mediaRead_(p);
     else if (action === 'begin') result = beginUpload_(p);
     else if (action === 'chunk') result = writeChunk_(p);
     else if (action === 'commit') result = commitUpload_(p);
@@ -898,5 +899,31 @@ function mediaFinish_(body){
   const session=mediaSession_(String(body.uploadId||''));
   if(!session.file||session.next!==session.size)throw Error('上传未完成，不能写入房源档案');
   return {ok:true,file:session.file};
+}
+
+/* Read a private image in bounded byte ranges. The Netlify gateway requires the
+ * user's PIN session before calling this action; Drive files stay private.
+ */
+function mediaRead_(p){
+  const id=String(p.driveFileId||'');
+  if(!/^[A-Za-z0-9_-]{10,120}$/.test(id))throw Error('图片编号无效');
+  const offset=Number(p.offset||0),limit=Math.min(512*1024,Math.max(1,Number(p.length)||512*1024));
+  if(!Number.isSafeInteger(offset)||offset<0||!Number.isSafeInteger(limit))throw Error('图片读取范围无效');
+  const file=DriveApp.getFileById(id);
+  const mime=String(file.getMimeType()||'').toLowerCase().replace('image/jpg','image/jpeg');
+  if(!/^image\/(jpeg|png|webp)$/.test(mime))throw Error('只允许读取 JPG、PNG 或 WebP 图片');
+  const size=Number(file.getSize());
+  if(!Number.isSafeInteger(size)||size<=0||size>40*1024*1024)throw Error('图片文件大小异常或超过在线预览范围');
+  if(offset>=size)throw Error('图片读取位置超出文件范围');
+  const end=Math.min(size,offset+limit),range='bytes='+offset+'-'+(end-1);
+  const url='https://www.googleapis.com/drive/v3/files/'+encodeURIComponent(id)+'?alt=media';
+  const answer=UrlFetchApp.fetch(url,{method:'get',headers:{
+    'Authorization':'Bearer '+ScriptApp.getOAuthToken(),
+    'Range':range
+  },muteHttpExceptions:true});
+  const code=answer.getResponseCode(),bytes=answer.getContent();
+  const expected=end-offset;
+  if(bytes.length!==expected||(code!==206&&!(offset===0&&end===size&&code===200)))throw Error('Google Drive 原图分块读取失败：HTTP '+code);
+  return {ok:true,driveFileId:id,name:String(file.getName()||''),mimeType:mime,size:size,offset:offset,next:end,done:end>=size,base64:Utilities.base64Encode(bytes)};
 }
 
