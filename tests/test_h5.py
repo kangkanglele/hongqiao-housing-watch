@@ -31,8 +31,8 @@ def basic_route(route):
         elif data.get('action') == 'load':
             answer = {'ok': True, 'version': 8, 'updatedAt': '2026-11-19', 'state': {
                 'version': 4, 'houses': [
-                    {'id':'TJ-HQ-1001','community':'水木天成翠杨园','title':'南向一居','price':49.5,'area':54,'rooms':'1室1厅','floor':4,'total':7,'stage':'重点关注','defects':[], 'sources':[{'channel':'贝壳','url':'https://m.ke.com/tj/ershoufang/101126703003.html'}],'events':[]},
-                    {'id':'TJ-HQ-1002','community':'民畅园','title':'顶层二居','price':55,'area':65,'rooms':'2室1厅','stage':'观察中','defects':['top'], 'sources':[{'channel':'我爱我家','url':'https://m.5i5j.com/tj/ershoufang/819644244.html'}], 'media':[{'driveFileId':'drive-image-1234567890','mimeType':'image/jpeg','name':'客厅.jpg','previewData':'data:image/jpeg;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/nYQAAAAASUVORK5CYII='}],'sourceImages':[], 'events':[]},
+                    {'id':'TJ-HQ-1001','community':'水木天成翠杨园','title':'南向一居','price':49.5,'area':54,'rooms':'1室1厅','floor':4,'total':7,'stage':'重点关注','defects':[], 'sources':[{'channel':'贝壳','url':'https://m.ke.com/tj/ershoufang/101126703003.html'}],'media':[{'driveFileId':'drive-image-1234567890','mimeType':'image/jpeg','name':'客厅.jpg','previewData':'data:image/jpeg;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/nYQAAAAASUVORK5CYII='}],'sourceImages':[],'events':[]},
+                    {'id':'TJ-HQ-1002','community':'民畅园','title':'顶层二居','price':55,'area':65,'rooms':'2室1厅','stage':'观察中','defects':['top'], 'sources':[{'channel':'我爱我家','url':'https://m.5i5j.com/tj/ershoufang/819644244.html'}], 'events':[]},
                     {'id':'TJ-HQ-1003','community':'河怡花园','title':'历史档案','price':60,'deletedAt':'2026-11-19','defects':[], 'sources':[{'channel':'贝壳','url':'https://m.ke.com/tj/ershoufang/22222222222.html'}], 'events':[]}
                  ], 'benchmarks': [],
                 'scopes': [{'id': 'S1', 'name': '水木天成翠杨园', 'group': '水木天成', 'env': 'B', 'priority': '核心内圈'}],
@@ -159,7 +159,8 @@ with sync_playwright() as pw:
     assert page.locator('.bh-filter-accordion .chip').count() == 10, 'sold sample is a separate listing filter'
     assert page.get_by_role('button', name='待看房源').count() == 1, 'pending visit filter is distinct from focus'
     assert page.locator('.bh-listing').count() == 1, 'default list excludes hard defects and deleted records'
-    assert page.locator('.photo-placeholder .photo-symbol .bh-metric-icon').count() >= 1, 'listing placeholder reuses overview house icon'
+    assert 'class="photo-placeholder"' in html and "metricIcon('house')" in html, 'listing still has the overview house placeholder fallback'
+    assert page.locator('.property-photo.card img').count() >= 1, 'captured house photo should render in the listing card'
     assert '暂无房屋照片' not in page.locator('.bh-listing').first.inner_text()
     assert '照片可选' not in page.locator('.bh-listing').first.inner_text()
     assert '水木天成翠杨园' in page.locator('.bh-listing-name').inner_text()
@@ -185,7 +186,7 @@ with sync_playwright() as pw:
     fab_style = page.locator('#fabNew').evaluate("""el => ({position:getComputedStyle(el).position,top:getComputedStyle(el).top,right:getComputedStyle(el).right,bottom:getComputedStyle(el).bottom})""")
     assert fab_style['position'] == 'fixed' and float(fab_style['top'].replace('px','')) < 100 and 0 < float(fab_style['right'].replace('px','')) < 60, f'new listing button should float at upper right: {fab_style}'
     # Read-only preview must explain why upload controls are unavailable and offer a safe route to PIN unlock.
-    page.locator('.bh-listing-main').nth(1).click()
+    page.locator('.bh-listing-main').first.click()
     assert page.locator('.detail-supplemental').count() == 1, 'rental yield, screening, sources and visit history should be grouped in the final detail section'
     assert page.locator('.detail-supplemental').evaluate("(el)=>!!el.previousElementSibling?.querySelector('[data-action=removeHouse]')"), 'supplemental modules should follow the primary detail and management controls'
     assert page.locator('.hq-media-image').count() == 1, 'archived property images should be available in the inline gallery'
